@@ -1,0 +1,46 @@
+name: Card index
+# Rebuilds the card artwork fingerprint index weekly and keeps it on the `data` branch.
+on:
+  schedule:
+    - cron: '17 4 * * 1' # Mondays 04:17 UTC
+  workflow_dispatch:
+concurrency:
+  group: card-index
+  cancel-in-progress: false
+jobs:
+  build-index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check out the data branch (created on first run)
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
+            git clone --depth 1 --branch data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data-branch
+          else
+            mkdir data-branch && cd data-branch && git init -q -b data
+            git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          fi
+      - run: node scripts/build-card-index.mjs --previous data-branch --out data-branch
+      - name: Commit and push if changed
+        working-directory: data-branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add card-index.json card-index.bin
+          # The json carries a build timestamp; only publish when the card list or fingerprints changed.
+          if git rev-parse -q --verify HEAD >/dev/null && git diff --cached --quiet -- card-index.bin \
+             && [ "$(git show HEAD:card-index.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["ids"])')" = "$(python3 -c 'import json;print(json.load(open("card-index.json"))["ids"])')" ]; then
+            echo "Index unchanged"; exit 0
+          fi
+          git commit -qm "Card index $(date -u +%F)"
+          git push origin data

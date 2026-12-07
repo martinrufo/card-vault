@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_run:
+    workflows: ['Card index']
+    types: [completed]
 permissions:
   contents: read
   pages: write
@@ -22,6 +25,15 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Add the card index from the data branch
+        run: |
+          if git fetch --depth 1 origin data 2>/dev/null; then
+            mkdir -p dist/data
+            git show FETCH_HEAD:card-index.json > dist/data/card-index.json
+            git show FETCH_HEAD:card-index.bin > dist/data/card-index.bin
+          else
+            echo "No data branch yet; deploying without a card index"
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
