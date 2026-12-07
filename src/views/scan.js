@@ -4,13 +4,17 @@ import {
   captureFrame, toCanvas, straighten, recognizeCard, warmUp, loadOpenCV, sharpness, onOcrProgress, isOcrReady,
   cardPixels, cardCrop,
 } from '../lib/ocr.js';
-import { findByNumber, getCard } from '../lib/tcgdex.js';
+import { findByNumber, getCard, TcgdexError } from '../lib/tcgdex.js';
 import { rankCandidates, nameMatches } from '../lib/parse.js';
 import { lookScores, reorderByLook } from '../lib/imagematch.js';
 import { fingerprint } from '../lib/fingerprint.js';
-import { loadIndex, topMatches, decide } from '../lib/matcher.js';
-import { priceFor, defaultVariant } from '../lib/pricing.js';
-import { usd } from '../ui/dom.js';
+import { loadIndex, topMatches, decide, AUTO_ADD_ENABLED } from '../lib/matcher.js';
+import { priceFor, defaultVariant, priceVariants, variantLabel } from '../lib/pricing.js';
+import { usd, toast } from '../ui/dom.js';
+import { frameThumb, createSteadyDetector } from '../lib/steady.js';
+import { createSession } from '../lib/scansession.js';
+import { addItem, getItem, adjustQty, removeItem, getCachedCard } from '../lib/store.js';
+import { itemKey } from '../lib/totals.js';
 
 const MARGIN = 0.06 / 1.12; // captureFrame adds 6% around the frame on each side
 // When the card outline wasn't found, the card is somewhere in the middle at an unknown size:
@@ -18,6 +22,9 @@ const MARGIN = 0.06 / 1.12; // captureFrame adds 6% around the frame on each sid
 const CROPS = [1, 0.92, 0.85, 0.78];
 const MAX_CANDS = 5;
 const READY = 'Fit the card in the frame';
+const HOLD = 'Hold a card in the frame';
+const TICK_MS = 150;
+const UNDO_MS = 4000;
 
 /** Read the collector number (and name) with OCR, retrying on the plain crop if straightening misled it. */
 async function readText(flat, inner) {
@@ -71,7 +78,12 @@ export async function recognize(flat, inner) {
 
   const known = new Map(byNumber.map((c) => [c.id, c]));
   const ids = decision.ids.slice(0, MAX_CANDS);
-  let cands = (await Promise.all(ids.map((id) => known.get(id) || getCard(id).catch(() => null)))).filter(Boolean);
+  // Today's saved copy first (works offline for cards already looked at), then the card database.
+  const fetchCard = async (id) =>
+    known.get(id) || (await getCachedCard(id)) || getCard(id).catch(async () => (await getCachedCard(id, { allowStale: true })) || null);
+  let cands = (await Promise.all(ids.map(fetchCard))).filter(Boolean);
+  // We know which card it is but couldn't load any details: that's the network, not the photo.
+  if (ids.length && !cands.length) throw new TcgdexError("Couldn't reach the card database", { offline: true });
   // Without a picture index (offline, first load failed) fall back to v1's look-alike tie-break.
   if (!index && cands.length > 1) cands = reorderByLook(cands, await lookScores(flat, cands));
   return { cands, confidence: decision.confidence, read };
@@ -84,17 +96,21 @@ export function render(el) {
   const pill = h('div', { class: 'pill status', role: 'status' }, READY);
   const shutter = h('button', { class: 'shutter', 'aria-label': 'Scan card', onclick: () => capture() });
   const fileInput = h('input', { type: 'file', accept: 'image/*', hidden: true });
+  const modeBtn = (m, label, disabled = false) =>
+    h('button', { type: 'button', 'aria-pressed': String(m === 'one'), disabled, onclick: () => setMode(m) }, label);
   const modes = h('div', { class: 'modes', role: 'group', 'aria-label': 'Scan mode' },
-    h('button', { type: 'button', 'aria-pressed': 'true' }, 'One card'),
-    h('button', { type: 'button', 'aria-pressed': 'false', disabled: true }, 'Continuous'),
-    h('button', { type: 'button', 'aria-pressed': 'false', disabled: true }, 'Slab'));
-  const controls = h('div', { class: 'controls' },
-    modes,
-    h('div', { class: 'shutter-row' },
-      h('button', { class: 'alt', onclick: () => fileInput.click() }, 'Use a photo'),
-      shutter,
-      h('a', { class: 'alt', href: '#/search' }, 'Type it')));
-  const wrap = h('div', { class: 'scan' }, video, frame, pill, controls, fileInput);
+    modeBtn('one', 'One card'), modeBtn('continuous', 'Continuous'), modeBtn('slab', 'Slab', true));
+  const shutterRow = h('div', { class: 'shutter-row' },
+    h('button', { class: 'alt', onclick: () => fileInput.click() }, 'Use a photo'),
+    shutter,
+    h('a', { class: 'alt', href: '#/search' }, 'Type it'));
+  const trayThumbs = h('div', { class: 'tray-thumbs', 'aria-hidden': 'true' });
+  const trayText = h('div', { class: 'tray-text' });
+  const tray = h('div', { class: 'tray', hidden: true },
+    trayThumbs, trayText, h('button', { type: 'button', class: 'pill ok', onclick: () => openReview() }, 'Review'));
+  const undoChip = h('button', { type: 'button', class: 'pill undo', hidden: true }, icon('undo', { size: 16 }), 'Undo');
+  const controls = h('div', { class: 'controls' }, modes, shutterRow, tray);
+  const wrap = h('div', { class: 'scan' }, video, frame, pill, undoChip, controls, fileInput);
   el.append(wrap);
 
   const setStatus = (text, ok = false) => {
@@ -109,6 +125,7 @@ export function render(el) {
   let sheet = null;
   let frozen = null;
   let cameraMsg = null; // why the camera isn't available, if it isn't
+  let mode = 'one'; // 'one' | 'continuous' (slab: Task 8)
 
   async function startCamera() {
     if (!navigator.mediaDevices?.getUserMedia) return noCamera('No camera here · use a photo');
@@ -126,7 +143,7 @@ export function render(el) {
       await video.play().catch(() => {});
       cameraMsg = null;
       shutter.disabled = false;
-      if (!sheet) setStatus(READY);
+      if (!sheet) setStatus(mode === 'continuous' ? HOLD : READY);
     } catch (e) {
       noCamera(e?.name === 'NotAllowedError' ? 'Camera blocked · allow it in Settings or use a photo' : "Couldn't start the camera · use a photo");
     }
@@ -156,7 +173,7 @@ export function render(el) {
   // The message lives in the status pill, so the frame and the controls stay clear.
   function noCamera(msg) {
     cameraMsg = msg;
-    setStatus(msg);
+    if (!busy && !sheet) setStatus(msg);
     shutter.disabled = true;
   }
 
@@ -308,6 +325,188 @@ export function render(el) {
       h('button', { class: 'btn ghost block', onclick: closeSheet }, 'Scan another'));
   }
 
+
+  // ---------- continuous mode ----------
+  let loop = null;
+  const session = createSession();
+  const detector = createSteadyDetector();
+  let undoTimer = null;
+
+  function setMode(m) {
+    if (m === mode || busy) return;
+    mode = m;
+    modes.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(['one', 'continuous', 'slab'][i] === m)));
+    const continuous = m === 'continuous';
+    shutterRow.hidden = continuous;
+    tray.hidden = !continuous;
+    clearInterval(loop);
+    loop = continuous ? setInterval(tick, TICK_MS) : null;
+    if (!cameraMsg) setStatus(continuous ? HOLD : READY);
+    renderTray();
+  }
+
+  // Development only: window.__scanFeed = <img|canvas> stands in for the camera (the preview has none).
+  let feedSrc = null;
+  let feedCanvas = null;
+  function feed() {
+    const f = import.meta.env.DEV ? window.__scanFeed : null;
+    if (!f) return null;
+    if (f !== feedSrc) {
+      feedSrc = f;
+      feedCanvas = toCanvas(f, 1600);
+    }
+    return feedCanvas;
+  }
+
+  function tick() {
+    if (mode !== 'continuous' || busy || sheet || !alive) return;
+    const fed = feed();
+    if (!fed && !(video.videoWidth > 0)) return;
+    const raw = fed || captureFrame(video, frame);
+    const thumb = frameThumb(raw);
+    const state = detector.push(thumb);
+    // 'waiting' keeps the last message ("Furret · added") up until the card is taken away.
+    if (state === 'moving') setStatus(HOLD);
+    if (state === 'steady') scanHeld(raw, fed ? raw : cropFraction(raw, MARGIN), thumb);
+  }
+
+  async function scanHeld(raw, inner, thumb) {
+    busy = true;
+    setStatus('Looking it up…');
+    try {
+      const straightened = await straighten(raw);
+      const flat = straightened || inner;
+      const r = await recognize(flat, inner);
+      if (!alive || mode !== 'continuous') return;
+      // A weak guess is usually no card at all (the table, a hand): don't interrupt with a sheet.
+      if (import.meta.env.DEV) window.__lastScan = { confidence: r.confidence, ids: r.cands.map((c) => c.id) };
+      if (!r.cands.length || r.confidence === 'low') {
+        setStatus("Couldn't read it · move it and try again");
+        return done(thumb);
+      }
+      choose(r.cands[0], r, flat, thumb);
+    } catch (e) {
+      if (import.meta.env.DEV) console.warn('continuous scan failed', e);
+      setStatus(e?.offline ? "Can't reach the card database · try again" : "Couldn't read it · move it and try again");
+      done(thumb);
+    }
+  }
+
+  /** Finished with the card in front of the camera: wait for it to leave before scanning again. */
+  function done(thumb) {
+    sheet?.remove();
+    sheet = null;
+    busy = false;
+    detector.accept(thumb);
+  }
+
+  function choose(card, r, flat, thumb) {
+    const priced = priceVariants(card).filter((v) => priceFor(card, v));
+    // A card sold in more than one version (normal / reverse holo): the picture can't tell which, so ask.
+    if (priced.length > 1) return askVersion(card, r, flat, thumb, priced);
+    const variant = priced[0] || defaultVariant(card);
+    if (r.confidence === 'high' && AUTO_ADD_ENABLED) {
+      done(thumb);
+      return addFromScan(card, variant);
+    }
+    confirmAdd(card, variant, r, flat, thumb);
+  }
+
+  function otherMatches(card, r, flat, thumb) {
+    const others = r.cands.filter((c) => c.id !== card.id);
+    if (!others.length) return null;
+    return h('div', {},
+      h('div', { class: 'muted small', style: { marginBottom: '6px' } }, 'Not it? Pick another:'),
+      h('div', { class: 'strip', role: 'group', 'aria-label': 'Other matches' },
+        others.map((c) => h('button', { type: 'button', 'aria-pressed': 'false', 'aria-label': `${c.name}, ${c.set?.name}`, onclick: () => choose(c, r, flat, thumb) },
+          h('img', { src: c.thumb, alt: '' })))));
+  }
+
+  function cardHeader(card, flat) {
+    return h('div', { class: 'match' },
+      h('div', {}, toCanvas(flat, 600)),
+      h('div', {}, h('img', { src: card.image || card.thumb || '', alt: '' })));
+  }
+
+  function askVersion(card, r, flat, thumb, priced) {
+    setStatus(`${card.name} · which version?`, true);
+    showSheet(
+      cardHeader(card, flat),
+      h('div', {}, h('div', { style: { fontWeight: 800, fontSize: '20px' } }, card.name),
+        h('div', { class: 'muted small' }, `${card.set?.name ?? ''} · #${card.number}`)),
+      h('div', { class: 'stack', style: { gap: '8px' } },
+        priced.map((v) => h('button', { type: 'button', class: 'btn block version', onclick: () => { done(thumb); addFromScan(card, v); } },
+          h('span', {}, variantLabel(v)), h('span', { class: 'num' }, usd(priceFor(card, v).usd))))),
+      otherMatches(card, r, flat, thumb),
+      h('button', { class: 'btn ghost block', onclick: () => { setStatus(HOLD); done(thumb); } }, 'Not it'));
+  }
+
+  function confirmAdd(card, variant, r, flat, thumb) {
+    const p = priceFor(card, variant);
+    setStatus(`${card.name} · ${r.confidence === 'low' ? 'best guess' : 'found'}`, r.confidence !== 'low');
+    showSheet(
+      cardHeader(card, flat),
+      h('div', {}, h('div', { style: { fontWeight: 800, fontSize: '20px' } }, card.name),
+        h('div', { class: 'muted small' }, `${card.set?.name ?? ''} · #${card.number} · ${variantLabel(variant)}`),
+        h('div', { class: 'num', style: { fontWeight: 800, fontSize: '18px', marginTop: '4px' } }, p ? usd(p.usd) : 'No price')),
+      otherMatches(card, r, flat, thumb),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', onclick: () => { done(thumb); addFromScan(card, variant); } }, icon('plus', { size: 18 }), 'Add'),
+        h('button', { class: 'btn', onclick: () => { setStatus(HOLD); done(thumb); } }, 'Not it')));
+  }
+
+  async function addFromScan(card, variant) {
+    await addItem(card, variant);
+    const key = itemKey({ cardId: card.id, variant });
+    session.add({ key, cardId: card.id, name: card.name, variant, usd: priceFor(card, variant)?.usd ?? null, thumb: card.thumb ?? null });
+    renderTray();
+    setStatus(`${card.name} · added`, true);
+    clearTimeout(undoTimer);
+    undoChip.hidden = false;
+    undoChip.onclick = () => {
+      undoChip.hidden = true;
+      undoAdd(key);
+    };
+    undoTimer = setTimeout(() => { undoChip.hidden = true; }, UNDO_MS);
+  }
+
+  async function undoAdd(key) {
+    const it = await getItem(key);
+    if (it && it.qty > 1) await adjustQty(key, -1);
+    else if (it) await removeItem(key);
+    const gone = session.undo(key);
+    renderTray();
+    if (gone) toast(`Removed ${gone.name}`);
+  }
+
+  function renderTray() {
+    const list = session.entries();
+    trayText.replaceChildren(
+      h('div', { style: { fontWeight: 800 } }, list.length ? `${list.length} card${list.length === 1 ? '' : 's'}` : 'Nothing yet'),
+      h('div', { class: 'muted small num' }, list.length ? usd(session.total()) : 'Added cards show here'));
+    trayThumbs.replaceChildren(...list.slice(-3).reverse().map((e) => (e.thumb ? h('img', { src: e.thumb, alt: '' }) : h('div', { class: 'ph' }))));
+    tray.querySelector('button').disabled = !list.length;
+  }
+
+  function openReview() {
+    const list = session.entries().reverse();
+    showSheet(
+      h('div', { class: 'row', style: { justifyContent: 'space-between' } },
+        h('h2', { style: { margin: 0 } }, 'This session'),
+        h('div', { class: 'num', style: { fontWeight: 800 } }, usd(session.total()))),
+      h('div', { class: 'stack', style: { gap: '10px' } },
+        list.map((e) => h('div', { class: 'review-row' },
+          e.thumb ? h('img', { src: e.thumb, alt: '' }) : h('div', { class: 'ph' }),
+          h('div', { style: { minWidth: 0, flex: 1 } },
+            h('div', { style: { fontWeight: 700 } }, e.name),
+            h('div', { class: 'muted small' }, `${variantLabel(e.variant)} · ${e.usd != null ? usd(e.usd) : 'No price'}`)),
+          h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Undo ${e.name}`, onclick: async () => { await undoAdd(e.key); openReview(); } }, 'Undo'),
+          // Change: take this add back and look the card up by hand.
+          h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Change ${e.name}`, onclick: async () => { await undoAdd(e.key); location.hash = `#/search?q=${encodeURIComponent(e.name)}`; } }, 'Change')))),
+      h('button', { class: 'btn primary block', onclick: () => { sheet?.remove(); sheet = null; } }, 'Keep scanning'),
+      h('a', { class: 'btn ghost block', href: '#/vault' }, 'Open Vault'));
+  }
+
   fileInput.addEventListener('change', async () => {
     const f = fileInput.files?.[0];
     fileInput.value = '';
@@ -325,6 +524,8 @@ export function render(el) {
 
   return () => {
     alive = false;
+    clearInterval(loop);
+    clearTimeout(undoTimer);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pageshow', onVisibility);
     stopCamera();
