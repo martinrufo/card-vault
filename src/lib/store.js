@@ -1,0 +1,131 @@
+import { createStore, get, set, del, entries, clear, update } from 'idb-keyval';
+import { itemKey } from './totals.js';
+
+// Separate DBs per store: idb-keyval's createStore makes one object store per database.
+const items = createStore('card-vault-items', 'items');
+const settings = createStore('card-vault-settings', 'settings');
+const cards = createStore('card-vault-cards', 'cards');
+
+const DEFAULT_SETTINGS = { fee: 25, lastExportAt: null };
+const DAY = 24 * 3600 * 1000;
+
+/**
+ * @typedef {{cardId: string, variant: string, qty: number, name: string, setName: string|null, number: string,
+ *   thumb: string|null, addedAt: string, notes?: string, psa10Price?: number|null,
+ *   centering?: {front: object, back?: object, wear: string, ceiling: number, thumb?: string}}} PortfolioItem
+ */
+
+/** @returns {Promise<PortfolioItem[]>} */
+export async function listItems() {
+  return (await entries(items)).map(([, v]) => v);
+}
+
+export async function getItem(key) {
+  return (await get(key, items)) || null;
+}
+
+/** Add a card; same card + variant bumps the quantity. */
+export async function addItem(card, variant) {
+  const key = itemKey({ cardId: card.id, variant });
+  let result;
+  await update(
+    key,
+    (old) => {
+      result = old
+        ? { ...old, qty: old.qty + 1 }
+        : {
+            cardId: card.id,
+            variant,
+            qty: 1,
+            name: card.name,
+            setName: card.set?.name ?? null,
+            number: card.number,
+            thumb: card.thumb ?? null,
+            addedAt: new Date().toISOString(),
+          };
+      return result;
+    },
+    items
+  );
+  if (card.pricing !== undefined && !card.brief) await putCachedCard(card);
+  return result;
+}
+
+export async function updateItem(key, patch) {
+  let result = null;
+  await update(key, (old) => (old ? (result = { ...old, ...patch }) : undefined), items);
+  return result;
+}
+
+export async function removeItem(key) {
+  await del(key, items);
+}
+
+export async function getSettings() {
+  return { ...DEFAULT_SETTINGS, ...((await get('settings', settings)) || {}) };
+}
+
+export async function setSettings(patch) {
+  const next = { ...(await getSettings()), ...patch };
+  await set('settings', next, settings);
+  return next;
+}
+
+export async function exportJSON() {
+  const now = new Date().toISOString();
+  const s = await setSettings({ lastExportAt: now });
+  return JSON.stringify({ app: 'card-vault', version: 1, exportedAt: now, items: await listItems(), settings: { fee: s.fee } }, null, 2);
+}
+
+export class ImportError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ImportError';
+  }
+}
+
+const validItem = (it) =>
+  it && typeof it.cardId === 'string' && typeof it.variant === 'string' && Number.isInteger(it.qty) && it.qty > 0;
+
+/** Replace the portfolio with a backup file. Throws ImportError and changes nothing if the file is bad. */
+export async function importJSON(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ImportError("That file isn't a Card Vault backup.");
+  }
+  if (!data || data.app !== 'card-vault') throw new ImportError("That file isn't a Card Vault backup.");
+  if (data.version !== 1) throw new ImportError('This backup is from a newer version of Card Vault.');
+  if (!Array.isArray(data.items) || !data.items.every(validItem)) throw new ImportError('This backup is damaged.');
+
+  await clear(items);
+  for (const it of data.items) await set(itemKey(it), it, items);
+  if (data.settings?.fee) await setSettings({ fee: Number(data.settings.fee) });
+  return { imported: data.items.length };
+}
+
+export async function needsBackupReminder(now = new Date()) {
+  if ((await listItems()).length === 0) return false;
+  const { lastExportAt } = await getSettings();
+  if (!lastExportAt) return true;
+  return now.getTime() - new Date(lastExportAt).getTime() > 14 * DAY;
+}
+
+const sameDay = (a, b) => a.toDateString() === b.toDateString();
+
+/** Cached CardInfo if fetched today (local time), else null. allowStale returns any cached copy. */
+export async function getCachedCard(id, { allowStale = false } = {}) {
+  const c = await get(id, cards);
+  if (!c) return null;
+  if (allowStale || sameDay(new Date(c.fetchedAt), new Date())) return c;
+  return null;
+}
+
+export async function putCachedCard(card) {
+  await set(card.id, card, cards);
+}
+
+export async function _clearAll() {
+  await Promise.all([clear(items), clear(settings), clear(cards)]);
+}

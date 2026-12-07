@@ -1,0 +1,93 @@
+import 'fake-indexeddb/auto';
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  listItems, addItem, updateItem, removeItem, getSettings, setSettings,
+  exportJSON, importJSON, needsBackupReminder, getCachedCard, putCachedCard, ImportError, _clearAll,
+} from '../src/lib/store.js';
+
+const card = (id = 'swsh3-136') => ({
+  id, name: 'Furret', number: '136', thumb: 't.webp', image: 'i.webp',
+  set: { id: 'swsh3', name: 'Darkness Ablaze', official: 189 }, pricing: null, fetchedAt: new Date().toISOString(),
+});
+
+beforeEach(async () => { await _clearAll(); });
+
+describe('portfolio items', () => {
+  it('adds a card and increments qty for the same card + variant', async () => {
+    await addItem(card(), 'normal');
+    const again = await addItem(card(), 'normal');
+    expect(again.qty).toBe(2);
+    const items = await listItems();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ cardId: 'swsh3-136', variant: 'normal', qty: 2, name: 'Furret', setName: 'Darkness Ablaze', number: '136' });
+  });
+  it('keeps different variants apart', async () => {
+    await addItem(card(), 'normal');
+    await addItem(card(), 'reverse-holofoil');
+    expect(await listItems()).toHaveLength(2);
+  });
+  it('updates and removes', async () => {
+    await addItem(card(), 'normal');
+    await updateItem('swsh3-136|normal', { qty: 5, psa10Price: 40 });
+    expect((await listItems())[0]).toMatchObject({ qty: 5, psa10Price: 40 });
+    await removeItem('swsh3-136|normal');
+    expect(await listItems()).toEqual([]);
+  });
+});
+
+describe('settings', () => {
+  it('defaults the grading fee to $25', async () => {
+    expect(await getSettings()).toEqual({ fee: 25, lastExportAt: null });
+    await setSettings({ fee: 30 });
+    expect((await getSettings()).fee).toBe(30);
+  });
+});
+
+describe('export / import', () => {
+  it('round-trips the portfolio', async () => {
+    await addItem(card(), 'normal');
+    await addItem(card('sv1-25'), 'holofoil');
+    const json = await exportJSON();
+    const parsed = JSON.parse(json);
+    expect(parsed).toMatchObject({ app: 'card-vault', version: 1 });
+    await _clearAll();
+    expect(await importJSON(json)).toEqual({ imported: 2 });
+    expect((await listItems()).map((i) => i.cardId).sort()).toEqual(['sv1-25', 'swsh3-136']);
+  });
+  it('rejects bad files and leaves the portfolio alone', async () => {
+    await addItem(card(), 'normal');
+    await expect(importJSON('not json')).rejects.toBeInstanceOf(ImportError);
+    await expect(importJSON('{"app":"other","version":1,"items":[]}')).rejects.toBeInstanceOf(ImportError);
+    await expect(importJSON('{"app":"card-vault","version":2,"items":[]}')).rejects.toBeInstanceOf(ImportError);
+    await expect(importJSON('{"app":"card-vault","version":1,"items":[{"qty":1}]}')).rejects.toBeInstanceOf(ImportError);
+    expect(await listItems()).toHaveLength(1);
+  });
+});
+
+describe('needsBackupReminder', () => {
+  it('is false with nothing to back up', async () => {
+    expect(await needsBackupReminder()).toBe(false);
+  });
+  it('is true until exported, then again after 14 days', async () => {
+    await addItem(card(), 'normal');
+    expect(await needsBackupReminder()).toBe(true);
+    await exportJSON();
+    expect(await needsBackupReminder()).toBe(false);
+    const later = new Date(Date.now() + 15 * 24 * 3600 * 1000);
+    expect(await needsBackupReminder(later)).toBe(true);
+  });
+});
+
+describe('card cache', () => {
+  it('returns cards fetched today and drops older ones', async () => {
+    await putCachedCard(card());
+    expect((await getCachedCard('swsh3-136')).name).toBe('Furret');
+    await putCachedCard({ ...card('old-1'), fetchedAt: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString() });
+    expect(await getCachedCard('old-1')).toBeNull();
+    expect(await getCachedCard('missing')).toBeNull();
+  });
+  it('can return stale cards when asked (offline fallback)', async () => {
+    await putCachedCard({ ...card('old-1'), fetchedAt: '2020-01-01T00:00:00Z' });
+    expect((await getCachedCard('old-1', { allowStale: true })).id).toBe('old-1');
+  });
+});
