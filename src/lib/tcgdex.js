@@ -1,0 +1,137 @@
+import { numberVariants, parseCollectorNumber, rankCandidates } from './parse.js';
+
+const BASE = 'https://api.tcgdex.net/v2/en';
+const MAX_DETAILS = 10;
+
+export class TcgdexError extends Error {
+  constructor(message, { offline = false, status = null } = {}) {
+    super(message);
+    this.name = 'TcgdexError';
+    this.offline = offline;
+    this.status = status;
+  }
+}
+
+async function api(path) {
+  let res;
+  try {
+    res = await fetch(BASE + path);
+  } catch (e) {
+    throw new TcgdexError("Couldn't reach the card database", { offline: true });
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) throw new TcgdexError(`Card database error (${res.status})`, { status: res.status });
+  return res.json();
+}
+
+const img = (base, q) => (base ? `${base}/${q}.webp` : null);
+
+/**
+ * @typedef {{id: string, name: string, number: string, rarity: string|null, image: string|null, thumb: string|null,
+ *   set: {id: string, name: string, official: number|null}, variants: string[], pricing: object|null, fetchedAt: string}} CardInfo
+ */
+
+/** Map a full TCGdex card to CardInfo. */
+export function toCardInfo(c) {
+  return {
+    id: c.id,
+    name: c.name,
+    number: c.localId,
+    rarity: c.rarity || null,
+    image: img(c.image, 'high'),
+    thumb: img(c.image, 'low'),
+    set: { id: c.set?.id, name: c.set?.name, official: c.set?.cardCount?.official ?? null },
+    variants: Object.entries(c.variants || {})
+      .filter(([, on]) => on)
+      .map(([k]) => k),
+    pricing: c.pricing || null,
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
+/** Map a brief search result (id, localId, name, image) to a partial CardInfo. */
+function toBrief(c) {
+  return {
+    id: c.id,
+    name: c.name,
+    number: c.localId,
+    image: img(c.image, 'high'),
+    thumb: img(c.image, 'low'),
+    set: { id: c.id.slice(0, c.id.lastIndexOf('-')), name: null, official: null },
+    brief: true,
+  };
+}
+
+/** @returns {Promise<CardInfo>} */
+export async function getCard(id) {
+  const c = await api(`/cards/${encodeURIComponent(id)}`);
+  if (!c) throw new TcgdexError('Card not found', { status: 404 });
+  return toCardInfo(c);
+}
+
+let setsPromise = null;
+export function _resetSetsCache() {
+  setsPromise = null;
+}
+function getSets() {
+  if (!setsPromise) {
+    setsPromise = api('/sets').catch((e) => {
+      setsPromise = null;
+      throw e;
+    });
+  }
+  return setsPromise;
+}
+
+async function details(ids) {
+  const out = await Promise.all(ids.slice(0, MAX_DETAILS).map((id) => getCard(id).catch(() => null)));
+  return out.filter(Boolean);
+}
+
+/**
+ * Find cards by printed collector number. The printed total ("/189") picks the set when it can.
+ * @param {string} number as printed, e.g. "136", "025", "TG12"
+ * @param {string|null} total as printed, e.g. "189", "TG30"
+ * @param {string|null} [name] name hint, narrows the fallback search
+ * @returns {Promise<CardInfo[]>}
+ */
+export async function findByNumber(number, total, name = null) {
+  const forms = numberVariants(number);
+
+  const totalNum = total ? Number(String(total).replace(/^[A-Z]+/, '')) : NaN;
+  if (Number.isFinite(totalNum) && totalNum > 0) {
+    const sets = (await getSets()) || [];
+    const isSubset = /^[A-Z]/.test(total);
+    const matching = sets.filter((s) =>
+      isSubset ? s.id.toLowerCase().endsWith(total.slice(0, 2).toLowerCase()) : s.cardCount?.official === totalNum
+    );
+    const setDetails = await Promise.all(matching.map((s) => api(`/sets/${encodeURIComponent(s.id)}`).catch(() => null)));
+    const ids = setDetails
+      .filter(Boolean)
+      .flatMap((s) => (s.cards || []).filter((c) => forms.includes(c.localId)).map((c) => c.id));
+    if (ids.length) return details(ids);
+  }
+
+  // Fallback: number search is a substring match, so keep exact hits only.
+  const nameQ = name ? `&name=${encodeURIComponent(name)}` : '';
+  const lists = await Promise.all(forms.map((f) => api(`/cards?localId=${encodeURIComponent(f)}${nameQ}`)));
+  const ids = [...new Set(lists.flat().filter((c) => c && forms.includes(c.localId)).map((c) => c.id))];
+  return details(ids);
+}
+
+/**
+ * Free-text search: "pikachu", "furret 136/189", "136/189", "SWSH050".
+ * Number queries return full CardInfo; name-only queries return brief results (no prices).
+ */
+export async function searchCards(q) {
+  const query = (q || '').trim();
+  if (!query) return [];
+  const num = parseCollectorNumber(query);
+  if (num) {
+    const name = query.replace(/\S*\d\S*/g, ' ').replace(/\s+/g, ' ').trim() || null;
+    const found = await findByNumber(num.number, num.total, name);
+    return rankCandidates(found, { total: num.total, name });
+  }
+  const list = (await api(`/cards?name=${encodeURIComponent(query)}&pagination:itemsPerPage=40`)) || [];
+  return list.map(toBrief);
+}
