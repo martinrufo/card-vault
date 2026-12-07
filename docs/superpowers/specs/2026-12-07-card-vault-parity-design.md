@@ -29,7 +29,7 @@ Table stakes across the five apps: camera scan, raw market prices, lists/folders
 ### 2. Price lookup
 - **Raw singles:** TCGplayer market price per variant (as today), labeled Raw.
 - **Sealed product:** search and price booster boxes, ETBs, bundles, collections, tins; add them to the Vault with quantity.
-- **Graded:** PSA 9 and PSA 10 shown beside the raw price on the card page and used by "Worth grading?". Filled automatically from CardVolume when it covers the card (see Constraints), otherwise from prices the owner types in, with links out to eBay sold and PriceCharting. An empty graded chip invites entry; it never shows a made-up number.
+- **Graded:** PSA 9 and PSA 10 shown beside the raw price on the card page and used by "Worth grading?". Filled automatically from **PokeInvest** using the owner's free key (see Constraints); other grades and companies (CGC, BGS…) are available from the same call and shown on the card page. Prices the owner types in still work and win over the automatic ones; links out to eBay sold and PriceCharting stay. An empty graded chip invites entry; it never shows a made-up number.
 - **Price history:** a chart per card and sealed item (1W, 1M, 3M, 1Y, All), built from daily saved prices.
 
 ### 3. Design (direction A, "art-led dark", chosen from mockups)
@@ -60,8 +60,8 @@ Table stakes across the five apps: camera scan, raw market prices, lists/folders
 
 ## Anti-goals
 - Continuous mode silently adding wrong cards. A wrong add must be visible right away and undoable in one tap; unsure matches must ask.
-- Prices without source and date, or graded prices presented as more certain than they are (show each graded figure with its source and date, and whether it is the owner's own entry).
-- Anything that costs money or needs signing up for a service.
+- Prices without source and date, or graded prices presented as more certain than they are (show each graded figure with its source, sale count and date, and whether it is the owner's own entry).
+- Anything that costs money. The only sign-up is the free PokeInvest key, which the owner accepted; the app works fully without it.
 - A redesign that slows scanning down or hides the price.
 - Losing data: everything stays on the phone with backups, as today.
 
@@ -69,7 +69,8 @@ Table stakes across the five apps: camera scan, raw market prices, lists/folders
 - Hosting: GitHub Pages, static only. Repo `martinrufo/card-vault`, deployed by GitHub Actions on push to `main`.
 - Card catalog and raw prices: TCGdex (CORS open, no key). Each TCGdex card's `pricing.tcgplayer[variant].productId` is the TCGplayer product id.
 - Sealed and daily TCGplayer prices: **tcgcsv.com** (free daily mirror of TCGplayer's catalog and prices; Pokémon is category 3; endpoints `/tcgplayer/3/groups`, `/tcgplayer/3/{groupId}/products`, `/tcgplayer/3/{groupId}/prices`). It sends **no CORS headers**, so the phone cannot read it directly. Sealed products are the products with no `Number` in `extendedData` (41 of 249 products in SV 151, e.g. "151 Booster Bundle", market $161.09). Product images are on `tcgplayer-cdn.tcgplayer.com`.
-- Graded prices: there is **no free, unlimited source with broad coverage** (checked Dec 2026; the keyed free tiers such as Pokemon Price Tracker cap at ~100 calls/day, and the owner chose not to use a key). **CardVolume** (`https://cardvolume.com/api/v1/cards.json`, `/api/v1/cards/<id>.json`) is free, keyless and allows browser requests (`Access-Control-Allow-Origin: *`), with market price per version and grade from verified sales, but covers only ~65 notable Pokémon cards today. Its terms ask for a citation (source and date, with the card's CardVolume URL) wherever a figure is shown.
+- Graded prices: **PokeInvest** (`https://www.pokeinvest.io`; docs at `/llms.txt`, `/openapi.json`). Free key by email, no card, issued instantly (`POST /data-api/free`), **1,000 calls a month** on every endpoint. `GET /api/prices/<card>` returns every grader and grade in one call (PSA, CGC, BGS, TAG, ACE, SGC, half grades), each as the median of completed sales (eBay, TCGplayer, Goldin and others) with low/high, sale count and window; grades with no sales are left out. A card can be looked up by **TCGplayer product id** (which TCGdex gives us) or pokemontcg.io id. Keyless `/api/search?q=` exists (verified: returns ids, ungraded and PSA 10). Browser requests verified: preflight 200, `Access-Control-Allow-Origin: *`, `X-API-Key` header allowed. Terms require showing "Prices by PokeInvest" linking to pokeinvest.io wherever its data appears, and forbid redistributing the data (so it is never copied into the public site's data files). Its stance on caching is not stated; caching on the owner's phone only.
+- The key belongs to the owner, is pasted into Settings, stays on the phone (never in the repo or the public site). Without a key, graded prices fall back to the owner's own entries.
 - Phone: iPhone, Safari or Home Screen app; camera needs HTTPS (already true).
 - Existing stack: Vite + vanilla JS, hash router, IndexedDB via idb-keyval, Tesseract.js (self-hosted), jscanify + OpenCV.js (self-hosted), Vitest. 100 tests today.
 
@@ -79,7 +80,7 @@ Table stakes across the five apps: camera scan, raw market prices, lists/folders
 
 **Scanning.** Chosen: **A, picture matching plus continuous mode, with slab mode.** Rejected for now: B, an on-device recognition model (30–80 MB download, slow on older iPhones; revisit if A's accuracy falls short); C, OCR-only with continuous mode (full-arts keep failing).
 
-**Graded prices.** First chosen: the owner's own free API key. Then dropped by the owner ("ignore for now unless there's a free, unlimited source"). Now: **manual entry plus links out, with CardVolume filling in automatically for the cards it covers.** Rejected: keyed free tiers (daily caps, sign-up), paid data (PriceCharting, Scrydex), scraping.
+**Graded prices.** Chosen: **PokeInvest with the owner's free key** (owner asked for a free source with a reasonable cap). Compared Dec 2026: Pokemon Price Tracker (100 credits/day, 2 per graded card; its preflight returns 401, so it likely fails from a browser), pokemon-api.com via RapidAPI (100/day, overage billing, CORS works; runner-up), CardTrack (PSA 10 only, no CORS), PokéWallet (no graded data), CardVolume (keyless and unlimited but ~65 cards). Rejected: paid data (PriceCharting, Scrydex), scraping.
 
 **Design.** Chosen: **A, art-led dark (Spotify-like)**. Rejected: B, light finance ledger; C, warm collector showcase.
 
@@ -94,8 +95,9 @@ Table stakes across the five apps: camera scan, raw market prices, lists/folders
 
 ## Calls made while writing this up (owner can override)
 - **Price history is backfilled.** tcgcsv publishes daily archives back to 2024-02-08 (`https://tcgcsv.com/archive/tcgplayer/prices-YYYY-MM-DD.ppmd.7z`, ~2–4 MB each, all games). A one-time job extracts Pokémon prices from them at weekly points for the past, then the daily Action adds one point per day. So 1Y and All ranges are filled from day one. Keep the stored history within GitHub's free limits (e.g. weekly points older than 90 days).
-- **CardVolume is used where it covers a card**, even though coverage is small: it is free, keyless and unlimited, which meets the owner's bar. Its catalog list is fetched at most daily and cached; a card's graded prices are shown with "CardVolume · as of <date>" and a link to its page.
-- **Graded Vault entries** count in the Vault total at their graded price (CardVolume or the owner's entry), each with its own "as of" date; with no graded price they show "No price" rather than falling back to the raw price.
+- **Graded lookups stay within 1,000 calls a month:** on demand when a card page opens (cached on the phone for 7 days), and graded Vault entries refreshed at most weekly. ~150 cards a week is ~650 calls a month. The app counts calls used this month and stops automatic refreshes near the cap, keeping on-demand lookups.
+- Card-to-PokeInvest matching uses the TCGplayer product id from TCGdex; a miss falls back to keyless search by name and number, confirmed by the owner once and remembered.
+- **Graded Vault entries** count in the Vault total at their graded price (the owner's entry if set, else PokeInvest), each with its own "as of" date; with no graded price they show "No price" rather than falling back to the raw price.
 
 ## Left to the builder
 - The fingerprint method (e.g. perceptual hash of the art area, color layout, or a small embedding), its size, and how it combines with the OCR'd number and the existing image-correlation tie-breaker. Requirement: the index downloads once (target ≤ 5 MB compressed), works offline after, and is measured against a test set of real phone photos that includes full-arts, holos, reverse holos and sleeved cards, with the confidence threshold for auto-add set from that measurement.
