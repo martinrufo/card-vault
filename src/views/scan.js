@@ -152,7 +152,7 @@ export function render(el) {
       label,
       strip ? h('div', {}, h('div', { class: 'muted small', style: { marginBottom: '6px' } }, 'Not it? Pick another:'), strip) : null,
       h('div', { class: 'row' },
-        h('button', { class: 'btn primary', onclick: () => (location.hash = `#/card/${encodeURIComponent(pick.id)}`) }, 'This is it'),
+        h('button', { class: 'btn primary', onclick: () => { window.__lastCaptureFor = pick.id; location.hash = `#/card/${encodeURIComponent(pick.id)}`; } }, 'This is it'),
         h('a', { class: 'btn', href: `#/search?q=${encodeURIComponent([read.name, read.number && read.total ? `${read.number}/${read.total}` : read.number].filter(Boolean).join(' '))}` }, 'Search instead')),
       h('button', { class: 'btn ghost block', onclick: closeSheet }, 'Scan another'));
   }

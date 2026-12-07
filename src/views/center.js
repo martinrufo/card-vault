@@ -1,3 +1,336 @@
-export function render(el) {
-  el.textContent = 'center';
+import { h, toast } from '../ui/dom.js';
+import { centeringRatios, psaCeiling } from '../lib/centering.js';
+import { detectEdges, grayOf } from '../lib/edges.js';
+import { straighten, toCanvas } from '../lib/ocr.js';
+import { loadCard } from '../lib/cards.js';
+import { defaultVariant } from '../lib/pricing.js';
+import { addItem, getItem, updateItem } from '../lib/store.js';
+import { itemKey } from '../lib/totals.js';
+import { loadImage } from './scan.js';
+
+// Line order follows the 8-line layout common to centering tools: outer/inner per side.
+const LINES = [
+  { set: 'outer', side: 'left', axis: 'v', label: 'Outer left' },
+  { set: 'inner', side: 'left', axis: 'v', label: 'Inner left' },
+  { set: 'inner', side: 'right', axis: 'v', label: 'Inner right' },
+  { set: 'outer', side: 'right', axis: 'v', label: 'Outer right' },
+  { set: 'outer', side: 'top', axis: 'h', label: 'Outer top' },
+  { set: 'inner', side: 'top', axis: 'h', label: 'Inner top' },
+  { set: 'inner', side: 'bottom', axis: 'h', label: 'Inner bottom' },
+  { set: 'outer', side: 'bottom', axis: 'h', label: 'Outer bottom' },
+];
+const HIT = 26; // px, finger-sized
+
+export async function render(el, params) {
+  const sides = { front: null, back: null };
+  let side = 'front';
+  let selected = 1;
+  const view = { s: 1, tx: 0, ty: 0 };
+
+  if (window.__lastCapture && window.__lastCaptureFor === params.id) {
+    sides.front = await prepare(window.__lastCapture, true);
+  }
+
+  const stage = h('div', { class: 'center-stage' });
+  const cvs = h('canvas');
+  stage.append(cvs);
+  const empty = h('div', { class: 'empty', style: { position: 'absolute', inset: 0, display: 'grid', placeContent: 'center', gap: '12px' } });
+  const fileInput = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
+  const libInput = h('input', { type: 'file', accept: 'image/*', hidden: true });
+  const readout = h('div', { class: 'readout panel' });
+  const nudgeLabel = h('span', { class: 'small', style: { flex: '1', textAlign: 'center' } });
+  const segSide = h('div', { class: 'seg', role: 'group', 'aria-label': 'Side' },
+    h('button', { type: 'button', onclick: () => switchSide('front') }, 'Front'),
+    h('button', { type: 'button', onclick: () => switchSide('back') }, 'Back'));
+
+  const nudge = (d) => {
+    const s = sides[side];
+    if (!s) return;
+    const L = LINES[selected];
+    s[L.set][L.side] = clampLine(s, L, s[L.set][L.side] + d);
+    confirm(s, selected);
+    draw();
+  };
+  const nudgeBar = h('div', { class: 'row' },
+    h('button', { class: 'btn', 'aria-label': 'Previous line', onclick: () => { selected = (selected + 7) % 8; draw(); } }, '‹'),
+    h('button', { class: 'btn', 'aria-label': 'Move line back', onclick: () => nudge(-1) }, '−'),
+    nudgeLabel,
+    h('button', { class: 'btn', 'aria-label': 'Move line forward', onclick: () => nudge(1) }, '+'),
+    h('button', { class: 'btn', 'aria-label': 'Next line', onclick: () => { selected = (selected + 1) % 8; draw(); } }, '›'));
+  nudgeBar.querySelectorAll('.btn').forEach((b) => Object.assign(b.style, { flex: '0 0 48px', padding: 0 }));
+
+  const saveBtn = h('button', { class: 'btn primary block', onclick: save }, 'Save');
+  el.append(
+    h('button', { class: 'btn ghost', style: { padding: '0 4px', minHeight: '40px' }, onclick: () => history.back() }, '‹ Back'),
+    h('h1', {}, 'Centering'),
+    h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Dashed lines go on the card edges, solid lines on the inner border. Drag each solid line into place (or tap it to confirm). Pinch to zoom; − + for fine moves.'),
+    h('div', { class: 'stack' },
+      segSide, stage, nudgeBar, readout,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: () => fileInput.click() }, 'New photo'),
+        h('button', { class: 'btn', onclick: () => libInput.click() }, 'From library')),
+      saveBtn),
+    fileInput, libInput);
+
+  for (const inp of [fileInput, libInput]) {
+    inp.addEventListener('change', async () => {
+      const f = inp.files?.[0];
+      inp.value = '';
+      if (!f) return;
+      empty.textContent = 'Finding the card…';
+      const img = await loadImage(f);
+      const raw = toCanvas(img, 1600);
+      const flat = await straighten(raw);
+      sides[side] = await prepare(flat || raw, !!flat);
+      if (!flat) toast("Couldn't find the card edges. Place the lines by hand.");
+      fit();
+      draw();
+    });
+  }
+
+  // ---------- drawing ----------
+  const ctx = cvs.getContext('2d');
+  let dpr = 1;
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    dpr = window.devicePixelRatio || 1;
+    cvs.width = Math.round(r.width * dpr);
+    cvs.height = Math.round(r.height * dpr);
+  }
+  function fit() {
+    const s = sides[side];
+    if (!s) return;
+    const r = stage.getBoundingClientRect();
+    view.s = Math.min(r.width / s.canvas.width, r.height / s.canvas.height) * 0.92;
+    view.tx = (r.width - s.canvas.width * view.s) / 2;
+    view.ty = (r.height - s.canvas.height * view.s) / 2;
+  }
+  const toScreen = (v, axis) => (axis === 'v' ? v * view.s + view.tx : v * view.s + view.ty);
+
+  function draw() {
+    segSide.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.textContent.toLowerCase() === side)));
+    const s = sides[side];
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cvs.width, cvs.height);
+    if (!s) {
+      empty.replaceChildren(
+        h('div', {}, side === 'back' ? 'Optional: photograph the back to check its centering too.' : 'Take a straight-on photo of the card on a plain background.'),
+        h('div', { class: 'row', style: { justifyContent: 'center' } },
+          h('button', { class: 'btn primary', onclick: () => fileInput.click() }, 'Take photo'),
+          h('button', { class: 'btn', onclick: () => libInput.click() }, 'From library')));
+      if (!empty.isConnected) stage.append(empty);
+      nudgeLabel.textContent = '';
+      renderReadout();
+      return;
+    }
+    empty.remove();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.drawImage(s.canvas, view.tx, view.ty, s.canvas.width * view.s, s.canvas.height * view.s);
+    const r = stage.getBoundingClientRect();
+    LINES.forEach((L, i) => {
+      const pos = toScreen(s[L.set][L.side], L.axis);
+      ctx.beginPath();
+      ctx.lineWidth = i === selected ? 2.5 : 1.5;
+      ctx.setLineDash(L.set === 'outer' ? [6, 5] : []);
+      ctx.strokeStyle = L.axis === 'v' ? (L.set === 'outer' ? '#5ee7ff' : '#00c2ff') : L.set === 'outer' ? '#ffd166' : '#ffb020';
+      if (i === selected) ctx.shadowColor = '#000', (ctx.shadowBlur = 4);
+      if (L.axis === 'v') {
+        ctx.moveTo(pos, 0);
+        ctx.lineTo(pos, r.height);
+      } else {
+        ctx.moveTo(0, pos);
+        ctx.lineTo(r.width, pos);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    });
+    ctx.setLineDash([]);
+    nudgeLabel.textContent = LINES[selected].label;
+    renderReadout();
+  }
+
+  function renderReadout() {
+    const f = ready(sides.front) && centeringRatios(sides.front.outer, sides.front.inner);
+    const b = ready(sides.back) && centeringRatios(sides.back.outer, sides.back.inner);
+    const curSide = sides[side];
+    const cur = curSide && centeringRatios(curSide.outer, curSide.inner);
+    const cell = (val, lbl) => h('div', {}, h('div', { class: 'r-val num' }, val), h('div', { class: 'r-lbl' }, lbl));
+    const left = curSide ? INNER.filter((i) => !curSide.confirmed.has(i)).length : 4;
+    readout.replaceChildren(
+      cell(cur ? cur.lr.join('/') : '–', 'Left / Right'),
+      cell(cur ? cur.tb.join('/') : '–', 'Top / Bottom'),
+      curSide && left > 0
+        ? cell(`${4 - left}/4`, 'Solid lines checked')
+        : cell(f ? `PSA ${psaCeiling(f, b || undefined)}` : '–', b ? 'Max (front+back)' : 'Max grade'));
+    saveBtn.disabled = !f;
+    saveBtn.textContent = f ? 'Save' : 'Check all 4 solid lines to save';
+  }
+
+  function switchSide(s) {
+    side = s;
+    fit();
+    draw();
+  }
+
+  // ---------- touch ----------
+  const pointers = new Map();
+  let gesture = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (!sides[side]) return;
+    stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, pt(e));
+    startGesture();
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, pt(e));
+    moveGesture();
+  });
+  const end = (e) => {
+    pointers.delete(e.pointerId);
+    startGesture();
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+
+  function pt(e) {
+    const r = stage.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  function startGesture() {
+    const ps = [...pointers.values()];
+    if (ps.length === 0) return (gesture = null);
+    if (ps.length >= 2) {
+      const [a, b] = ps;
+      gesture = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y), m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: { ...view } };
+      return;
+    }
+    const p = ps[0];
+    const s = sides[side];
+    let hit = -1;
+    let bestD = HIT;
+    LINES.forEach((L, i) => {
+      const d = Math.abs((L.axis === 'v' ? p.x : p.y) - toScreen(s[L.set][L.side], L.axis));
+      if (d < bestD || (d === bestD && i === selected)) {
+        bestD = d;
+        hit = i;
+      }
+    });
+    if (hit >= 0) {
+      selected = hit;
+      confirm(s, hit);
+      gesture = { type: 'line', i: hit };
+      draw();
+    } else {
+      gesture = { type: 'pan', p0: p, v0: { ...view } };
+    }
+  }
+
+  function moveGesture() {
+    if (!gesture) return;
+    const ps = [...pointers.values()];
+    const s = sides[side];
+    if (gesture.type === 'line' && ps[0]) {
+      const L = LINES[gesture.i];
+      const screen = L.axis === 'v' ? ps[0].x : ps[0].y;
+      const v = (screen - (L.axis === 'v' ? view.tx : view.ty)) / view.s;
+      s[L.set][L.side] = clampLine(s, L, Math.round(v * 2) / 2);
+    } else if (gesture.type === 'pan' && ps[0]) {
+      view.tx = gesture.v0.tx + ps[0].x - gesture.p0.x;
+      view.ty = gesture.v0.ty + ps[0].y - gesture.p0.y;
+    } else if (gesture.type === 'pinch' && ps.length >= 2) {
+      const [a, b] = ps;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const { v0, m0, d0 } = gesture;
+      const s1 = Math.min(40, Math.max(0.2, v0.s * (d / d0)));
+      // keep the image point under the starting midpoint under the current midpoint
+      const ix = (m0.x - v0.tx) / v0.s;
+      const iy = (m0.y - v0.ty) / v0.s;
+      view.s = s1;
+      view.tx = m.x - ix * s1;
+      view.ty = m.y - iy * s1;
+    }
+    draw();
+  }
+
+  stage.addEventListener('dblclick', () => {
+    fit();
+    draw();
+  });
+
+  // ---------- save ----------
+  async function save() {
+    const f = sides.front && centeringRatios(sides.front.outer, sides.front.inner);
+    if (!f) return;
+    const b = sides.back && centeringRatios(sides.back.outer, sides.back.inner);
+    saveBtn.disabled = true;
+    try {
+      const { card } = await loadCard(params.id);
+      const variant = params.variant || defaultVariant(card);
+      const key = itemKey({ cardId: card.id, variant });
+      let item = await getItem(key);
+      if (!item) item = await addItem(card, variant);
+      await updateItem(key, {
+        centering: { front: f, ...(b ? { back: b } : {}), ceiling: psaCeiling(f, b || undefined), thumb: thumbOf(sides.front.canvas), measuredAt: new Date().toISOString() },
+      });
+      toast(item.qty === 1 && !item.centering ? 'Saved · added to portfolio' : 'Centering saved');
+      location.hash = `#/card/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(variant)}`;
+    } catch (e) {
+      saveBtn.disabled = false;
+      toast(e?.offline ? "Couldn't reach the card database" : "Couldn't save");
+    }
+  }
+
+  const onResize = () => {
+    resize();
+    fit();
+    draw();
+  };
+  window.addEventListener('resize', onResize);
+  requestAnimationFrame(onResize);
+  return () => window.removeEventListener('resize', onResize);
+}
+
+/** Wrap a card image with starting guide positions. */
+async function prepare(canvas, straightened) {
+  const c = toCanvas(canvas, 1400);
+  const w = c.width;
+  const h = c.height;
+  if (straightened) {
+    const { outer, inner } = detectEdges(grayOf(c), w, h);
+    return { canvas: c, outer, inner, confirmed: new Set() };
+  }
+  const ox = Math.round(w * 0.08);
+  const oy = Math.round(h * 0.08);
+  return {
+    canvas: c,
+    confirmed: new Set(),
+    outer: { left: ox, right: w - ox, top: oy, bottom: h - oy },
+    inner: { left: ox + Math.round(w * 0.04), right: w - ox - Math.round(w * 0.04), top: oy + Math.round(h * 0.03), bottom: h - oy - Math.round(h * 0.03) },
+  };
+}
+
+// Inner guides start as guesses; each must be touched before a grade is shown.
+const INNER = [1, 2, 5, 6];
+function confirm(s, i) {
+  if (INNER.includes(i)) s.confirmed.add(i);
+}
+function ready(s) {
+  return !!s && INNER.every((i) => s.confirmed.has(i));
+}
+
+function clampLine(s, L, v) {
+  const max = L.axis === 'v' ? s.canvas.width : s.canvas.height;
+  return Math.max(0, Math.min(max, v));
+}
+
+function thumbOf(canvas) {
+  const w = 200;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = Math.round((canvas.height / canvas.width) * w);
+  c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.7);
 }
