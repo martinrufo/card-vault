@@ -73,13 +73,24 @@ describe('needsBackupReminder', () => {
     await exportJSON();
     expect(await needsBackupReminder()).toBe(true);
   });
-  it('is true until a backup is marked done, then again after 14 days', async () => {
+  it('is true until a backup is marked done, then again after 7 days (Safari can clear data after 7)', async () => {
     await addItem(card(), 'normal');
     expect(await needsBackupReminder()).toBe(true);
     await markExported();
     expect(await needsBackupReminder()).toBe(false);
-    const later = new Date(Date.now() + 15 * 24 * 3600 * 1000);
-    expect(await needsBackupReminder(later)).toBe(true);
+    const day = 24 * 3600 * 1000;
+    expect(await needsBackupReminder(new Date(Date.now() + 6 * day))).toBe(false);
+    expect(await needsBackupReminder(new Date(Date.now() + 7.5 * day))).toBe(true);
+  });
+  it('reminds after 10 new cards since the last backup, even within 7 days', async () => {
+    await addItem(card('first'), 'normal');
+    await new Promise((r) => setTimeout(r, 5));
+    await markExported();
+    await new Promise((r) => setTimeout(r, 5));
+    for (let i = 0; i < 9; i++) await addItem(card('new' + i), 'normal');
+    expect(await needsBackupReminder()).toBe(false);
+    await addItem(card('new9'), 'normal');
+    expect(await needsBackupReminder()).toBe(true);
   });
 });
 

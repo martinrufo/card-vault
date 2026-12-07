@@ -92,8 +92,11 @@ export function render(el) {
     showSheet(h('div', { class: 'row', style: { justifyContent: 'center', gap: '12px' } }, h('div', { class: 'spinner' }), h('span', {}, 'Reading card…')));
 
     try {
-      const flat = (await straighten(raw)) || inner;
+      const straightened = await straighten(raw);
+      const flat = straightened || inner;
       window.__lastCapture = toCanvas(flat, 1200);
+      // Centering may only auto-place the card edges if the photo really was straightened.
+      window.__lastCaptureStraightened = !!straightened;
       const read = await recognizeCard(flat);
       let cands = [];
       if (read.number) {

@@ -1,7 +1,7 @@
 import { h, toast, usd } from '../ui/dom.js';
 import { loadCard } from '../lib/cards.js';
 import { priceFor, priceVariants, defaultVariant, variantLabel } from '../lib/pricing.js';
-import { addItem, getItem, updateItem, getSettings } from '../lib/store.js';
+import { addItem, getItem, updateItem, getSettings, needsBackupReminder } from '../lib/store.js';
 import { itemKey } from '../lib/totals.js';
 import { applyWear } from '../lib/centering.js';
 import { gradingVerdict } from '../lib/verdict.js';
@@ -117,7 +117,7 @@ export async function render(el, params) {
             await updateItem(itemKey(it), { wear: local.wear, psa10Price: local.psa10Price });
           }
           navigator.storage?.persist?.();
-          toast(`Added · qty ${it.qty}`);
+          toast((await needsBackupReminder()) ? `Added · qty ${it.qty} · back up in Portfolio` : `Added · qty ${it.qty}`);
           refresh();
         } }, 'Add to portfolio'),
         h('a', { class: 'btn', href: `#/center/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(variant)}` }, 'Check centering')),

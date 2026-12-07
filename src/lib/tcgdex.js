@@ -72,6 +72,7 @@ export async function getCard(id) {
 let setsPromise = null;
 export function _resetSetsCache() {
   setsPromise = null;
+  pocketPromise = null;
 }
 function getSets() {
   if (!setsPromise) {
@@ -81,6 +82,25 @@ function getSets() {
     });
   }
   return setsPromise;
+}
+
+// TCG Pocket is a digital-only game; its cards can't be in a physical collection.
+let pocketPromise = null;
+const POCKET_FALLBACK = /^(A\d|B\d|P-A)/;
+function getPocketSetIds() {
+  if (!pocketPromise) {
+    pocketPromise = api('/series/tcgp')
+      .then((s) => new Set((s?.sets || []).map((x) => x.id)))
+      .catch(() => {
+        pocketPromise = null;
+        return null;
+      });
+  }
+  return pocketPromise;
+}
+async function isPocketSet() {
+  const ids = await getPocketSetIds();
+  return (setId) => (ids ? ids.has(setId) : POCKET_FALLBACK.test(setId));
 }
 
 async function details(ids) {
@@ -101,9 +121,10 @@ export async function findByNumber(number, total, name = null) {
   const totalNum = total ? Number(String(total).replace(/^[A-Z]+/, '')) : NaN;
   if (Number.isFinite(totalNum) && totalNum > 0) {
     const sets = (await getSets()) || [];
+    const pocket = await isPocketSet();
     const isSubset = /^[A-Z]/.test(total);
     const matching = sets.filter((s) =>
-      isSubset ? s.id.toLowerCase().endsWith(total.slice(0, 2).toLowerCase()) : s.cardCount?.official === totalNum
+      !pocket(s.id) && (isSubset ? s.id.toLowerCase().endsWith(total.slice(0, 2).toLowerCase()) : s.cardCount?.official === totalNum)
     );
     const setDetails = await Promise.all(matching.map((s) => api(`/sets/${encodeURIComponent(s.id)}`).catch(() => null)));
     const ids = setDetails
@@ -133,6 +154,29 @@ export async function searchCards(q) {
     const found = await findByNumber(num.number, num.total, name);
     if (found.length || !name) return rankCandidates(found, { total: num.total, name });
   }
-  const list = (await api(`/cards?name=${encodeURIComponent(name || query)}&pagination:itemsPerPage=40`)) || [];
-  return list.map(toBrief);
+  return searchByName(name || query);
+}
+
+/**
+ * Every card whose name matches, newest set first, with set names filled in.
+ * Skips TCG Pocket (digital) and cards without a picture.
+ */
+async function searchByName(q) {
+  const [list, sets, pocket] = await Promise.all([
+    api(`/cards?name=${encodeURIComponent(q)}`),
+    getSets().catch(() => []),
+    isPocketSet(),
+  ]);
+  const order = new Map((sets || []).map((s, i) => [s.id, i]));
+  const names = new Map((sets || []).map((s) => [s.id, s.name]));
+  return (list || [])
+    .filter((c) => c.image)
+    .map(toBrief)
+    .filter((c) => !pocket(c.set.id))
+    .map((c) => ({ ...c, set: { ...c.set, name: names.get(c.set.id) ?? null } }))
+    .sort(
+      (a, b) =>
+        (order.get(b.set.id) ?? -1) - (order.get(a.set.id) ?? -1) ||
+        String(a.number).localeCompare(String(b.number), undefined, { numeric: true })
+    );
 }

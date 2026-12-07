@@ -3,6 +3,7 @@ import { listItems, updateItem, removeItem, getSettings, setSettings, exportJSON
 import { loadCard } from '../lib/cards.js';
 import { priceFor, variantLabel } from '../lib/pricing.js';
 import { portfolioTotals, itemKey } from '../lib/totals.js';
+import { isStandalone, isIOS, storageProtected } from '../lib/platform.js';
 
 const CONCURRENCY = 5;
 
@@ -39,10 +40,19 @@ export async function render(el) {
   importInput.addEventListener('change', onImport);
 
   const controls = h('div', { class: 'stack', style: { marginTop: '16px' } }, sortSeg, filterInput);
+  const storageLine = h('p', { class: 'small muted', style: { margin: 0 } });
+  storageProtected().then((ok) => {
+    storageLine.textContent = ok
+      ? 'Storage: protected from automatic clearing.'
+      : isIOS() && !isStandalone()
+        ? 'Storage: Safari may clear it after 7 days without a visit. Add to Home Screen to keep it.'
+        : 'Storage: the browser may clear it if space runs low. Keep backups.';
+  });
   const settingsPanel = h('div', { class: 'panel stack', style: { marginTop: '24px' } },
     h('h2', {}, 'Settings & backup'),
     h('label', { class: 'field' }, h('span', {}, 'Grading fee per card ($)'), feeInput),
     h('p', { class: 'muted small', style: { margin: 0 } }, 'Your portfolio is saved only on this phone. Export a backup now and then.'),
+    storageLine,
     h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: onExport }, 'Export backup'),
       h('button', { class: 'btn', onclick: () => importInput.click() }, 'Import backup')),
@@ -68,6 +78,12 @@ export async function render(el) {
 
   async function renderBanner() {
     banner.replaceChildren();
+    if (isIOS() && !isStandalone()) {
+      banner.append(h('div', { class: 'banner', style: { marginTop: '12px', display: 'block' } },
+        h('strong', {}, 'Add Card Vault to your Home Screen. '),
+        "In a Safari tab, iOS can erase this site's data after 7 days without a visit; Home Screen apps keep theirs. Tap Share, then Add to Home Screen. ",
+        items.length ? 'Cards saved here won\u2019t move over by themselves: export a backup first, then import it in the Home Screen app.' : ''));
+    }
     if (await needsBackupReminder()) {
       banner.append(h('div', { class: 'banner', style: { marginTop: '12px' } },
         h('span', {}, "No recent backup. If Safari clears this site's data, your portfolio is gone."),
@@ -90,7 +106,10 @@ export async function render(el) {
     if (!items.length) {
       list.replaceChildren(h('div', { class: 'empty' },
         h('p', {}, 'No cards yet.'),
-        h('a', { class: 'btn primary', href: '#/scan' }, 'Scan your first card')));
+        h('div', { class: 'stack' },
+          h('a', { class: 'btn primary block', href: '#/scan' }, 'Scan your first card'),
+          h('button', { class: 'btn block', onclick: () => importInput.click() }, 'Restore from a backup')),
+        isStandalone() ? h('p', { class: 'small', style: { marginTop: '12px' } }, 'Used Card Vault in Safari before? Restore that backup here: the Home Screen app keeps its own copy.') : null));
       return;
     }
     list.replaceChildren(...sorted().map(row));

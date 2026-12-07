@@ -110,11 +110,19 @@ export async function importJSON(text) {
   return { imported: data.items.length };
 }
 
+// Safari may clear a site's storage after 7 days of browser use without a visit, so remind at 7 days,
+// or sooner once a batch of new cards isn't backed up yet.
+const REMIND_DAYS = 7;
+const REMIND_NEW_CARDS = 10;
+
 export async function needsBackupReminder(now = new Date()) {
-  if ((await listItems()).length === 0) return false;
+  const all = await listItems();
+  if (all.length === 0) return false;
   const { lastExportAt } = await getSettings();
   if (!lastExportAt) return true;
-  return now.getTime() - new Date(lastExportAt).getTime() > 14 * DAY;
+  const last = new Date(lastExportAt).getTime();
+  if (now.getTime() - last > REMIND_DAYS * DAY) return true;
+  return all.filter((it) => new Date(it.addedAt).getTime() > last).length >= REMIND_NEW_CARDS;
 }
 
 const sameDay = (a, b) => a.toDateString() === b.toDateString();

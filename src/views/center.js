@@ -37,7 +37,7 @@ export async function render(el, params) {
   }
 
   if (window.__lastCapture && window.__lastCaptureFor === params.id) {
-    sides.front = await prepare(window.__lastCapture, true);
+    sides.front = await prepare(window.__lastCapture, window.__lastCaptureStraightened === true);
   }
 
   const stage = h('div', { class: 'center-stage' });

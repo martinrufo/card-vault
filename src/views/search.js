@@ -17,13 +17,26 @@ export function render(el, params) {
   });
   const status = h('p', { class: 'muted small', 'aria-live': 'polite' });
   const results = h('div', { class: 'grid' });
+  const moreBtn = h('button', { class: 'btn block', style: { marginTop: '16px' }, onclick: () => showMore() });
   let seq = 0;
+  let all = [];
+  let shown = 0;
+  const PAGE = 40;
+
+  function showMore() {
+    const next = all.slice(shown, shown + PAGE);
+    results.append(...next.map(tile));
+    shown += next.length;
+    moreBtn.hidden = shown >= all.length;
+    moreBtn.textContent = `Show more (${all.length - shown} left)`;
+  }
 
   async function run() {
     const q = input.value.trim();
     const id = ++seq;
     if (q.length < 2) {
       results.replaceChildren();
+      moreBtn.hidden = true;
       status.textContent = 'Tip: the number is printed in a bottom corner of the card.';
       return;
     }
@@ -32,8 +45,13 @@ export function render(el, params) {
     try {
       const found = await searchCards(q);
       if (id !== seq) return;
-      status.textContent = found.length ? `${found.length} result${found.length === 1 ? '' : 's'}` : 'No cards found. Try just the name, or just the number.';
-      results.replaceChildren(...found.map(tile));
+      status.textContent = found.length
+        ? `${found.length} result${found.length === 1 ? '' : 's'}${found[0]?.brief ? ' · newest sets first · tap a card for its price' : ''}`
+        : 'No cards found. Try just the name, or just the number.';
+      shown = 0;
+      all = found;
+      results.replaceChildren();
+      showMore();
     } catch (e) {
       if (id !== seq) return;
       status.replaceChildren(
@@ -56,7 +74,8 @@ export function render(el, params) {
     }
   });
 
-  el.append(h('h1', {}, 'Search'), h('div', { class: 'stack' }, input, status, results));
+  moreBtn.hidden = true;
+  el.append(h('h1', {}, 'Search'), h('div', { class: 'stack' }, input, status, results), moreBtn);
   run();
   if (!params.q) setTimeout(() => input.focus(), 50);
   return () => clearTimeout(timer);

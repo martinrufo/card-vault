@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import card136 from './fixtures/swsh3-136.json';
 import setSwsh3 from './fixtures/set-swsh3.json';
 import sets from './fixtures/sets.json';
+import seriesTcgp from './fixtures/series-tcgp.json';
 import { getCard, findByNumber, searchCards, toCardInfo, TcgdexError, _resetSetsCache } from '../src/lib/tcgdex.js';
 
 const BASE = 'https://api.tcgdex.net/v2/en';
@@ -88,10 +89,39 @@ describe('findByNumber', () => {
 });
 
 describe('searchCards', () => {
+  const img = (path) => `https://assets.tcgdex.net/en/${path}`;
+  const nameRoutes = (list) => [
+    [/^\/cards\?name=/, list],
+    ['/sets', sets],
+    ['/series/tcgp', seriesTcgp],
+  ];
   it('searches by name when there is no number', async () => {
-    globalThis.fetch = mockFetch([[/^\/cards\?name=furret/, [{ id: 'swsh3-136', localId: '136', name: 'Furret', image: 'https://assets.tcgdex.net/en/swsh/swsh3/136' }]]]);
+    globalThis.fetch = mockFetch(nameRoutes([{ id: 'swsh3-136', localId: '136', name: 'Furret', image: img('swsh/swsh3/136') }]));
     const res = await searchCards('furret');
-    expect(res[0]).toMatchObject({ id: 'swsh3-136', name: 'Furret', thumb: 'https://assets.tcgdex.net/en/swsh/swsh3/136/low.webp' });
+    expect(res[0]).toMatchObject({ id: 'swsh3-136', name: 'Furret', thumb: img('swsh/swsh3/136/low.webp'), set: { id: 'swsh3', name: 'Darkness Ablaze' } });
+  });
+  it('returns every match, newest set first, without Pocket or image-less cards', async () => {
+    const list = [
+      { id: 'base1-4', localId: '4', name: 'Charizard', image: img('base/base1/4') },
+      { id: 'A2b-010', localId: '010', name: 'Charizard ex', image: img('tcgp/A2b/010') },
+      { id: '30th-c-001', localId: '001', name: 'Charizard' },
+      { id: 'sv03.5-006', localId: '006', name: 'Charizard ex', image: img('sv/sv03.5/006') },
+      { id: 'swsh3-20', localId: '20', name: 'Charizard VMAX', image: img('swsh/swsh3/20') },
+      ...Array.from({ length: 60 }, (_, i) => ({ id: `base1-${100 + i}`, localId: String(100 + i), name: 'Charizard', image: img('base/base1/x') })),
+    ];
+    globalThis.fetch = mockFetch(nameRoutes(list));
+    const res = await searchCards('charizard');
+    expect(res).toHaveLength(63);
+    expect(res.slice(0, 3).map((c) => c.id)).toEqual(['sv03.5-006', 'swsh3-20', 'base1-4']);
+    expect(res.some((c) => c.id === 'A2b-010' || c.id === '30th-c-001')).toBe(false);
+    expect(res[0].set.name).toBe('151');
+  });
+  it('does not ask the API to cut results short', async () => {
+    const f = mockFetch(nameRoutes([]));
+    globalThis.fetch = f;
+    await searchCards('pikachu');
+    const url = f.mock.calls.map((c) => c[0]).find((u) => u.includes('/cards?name='));
+    expect(url).not.toMatch(/itemsPerPage/);
   });
   it('uses the number when the query has one', async () => {
     globalThis.fetch = mockFetch([
