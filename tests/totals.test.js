@@ -10,8 +10,8 @@ describe('portfolioTotals', () => {
     const prices = new Map([[itemKey(items[0]), 0.42], [itemKey(items[1]), null]]);
     expect(portfolioTotals(items, prices)).toEqual({ total: 0.84, unpriced: 1, cards: 3 });
   });
-  it('counts items missing from the price map as unpriced', () => {
-    expect(portfolioTotals([{ cardId: 'x', variant: 'normal', qty: 3 }], new Map())).toEqual({ total: 0, unpriced: 1, cards: 3 });
+  it('counts unpriced copies, not entries', () => {
+    expect(portfolioTotals([{ cardId: 'x', variant: 'normal', qty: 3 }], new Map())).toEqual({ total: 0, unpriced: 3, cards: 3 });
   });
   it('avoids floating point drift', () => {
     const items = [1, 2, 3].map((i) => ({ cardId: 'c' + i, variant: 'normal', qty: 1 }));

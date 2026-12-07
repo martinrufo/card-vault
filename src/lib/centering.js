@@ -3,8 +3,9 @@
 
 function split(a, b) {
   if (!(a > 0) || !(b > 0)) return null;
-  const first = Math.round((a / (a + b)) * 100);
-  return [first, 100 - first];
+  // One decimal: whole percents would turn 55.4/44.6 into 55/45 and a PSA 10.
+  const first = Math.round((a / (a + b)) * 1000) / 10;
+  return [first, Math.round((100 - first) * 10) / 10];
 }
 
 /**
@@ -40,7 +41,8 @@ function grade(ratios, table, floor) {
  */
 export function psaCeiling(front, back) {
   const f = grade(front, FRONT, 2);
-  return back ? Math.min(f, grade(back, BACK, 8)) : f;
+  // PSA asks for 90/10 or better on the back at every grade from 2 up.
+  return back ? Math.min(f, grade(back, BACK, 1)) : f;
 }
 
 const WEAR = { clean: 0, minor: 1, visible: 2 };

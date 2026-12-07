@@ -14,6 +14,19 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
+// Build files are named like assets/scan-BV6oY7T3.js. When a new build of one is cached,
+// drop the older builds of that same file so the cache doesn't grow with every update.
+const BUILD_FILE = /\/assets\/(.+)-[\w-]{8}\.(\w+)$/;
+async function pruneOldBuilds(cache, url) {
+  const m = url.pathname.match(BUILD_FILE);
+  if (!m) return;
+  for (const req of await cache.keys()) {
+    const p = new URL(req.url).pathname;
+    const o = p.match(BUILD_FILE);
+    if (o && p !== url.pathname && o[1] === m[1] && o[2] === m[2]) await cache.delete(req);
+  }
+}
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
@@ -58,7 +71,7 @@ self.addEventListener('fetch', (e) => {
         fetch(e.request).then((res) => {
           if (res.ok) {
             const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(e.request, copy));
+            caches.open(CACHE).then((c) => c.put(e.request, copy).then(() => pruneOldBuilds(c, url)));
           }
           return res;
         })

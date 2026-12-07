@@ -12,16 +12,22 @@ const views = {
 const root = document.getElementById('view');
 let cleanup = null;
 let renderId = 0;
+let currentHash = location.hash;
 
 async function render() {
   const id = ++renderId;
   const { view, params } = route(location.hash);
+  // Remember where we came from, so a screen can step back instead of piling up history.
+  window.__prevHash = currentHash === location.hash ? window.__prevHash : currentHash;
+  currentHash = location.hash;
   if (typeof cleanup === 'function') cleanup();
   cleanup = null;
 
   const tab = view === 'card' || view === 'center' ? null : view;
   document.querySelectorAll('#tabs a').forEach((a) => {
-    a.toggleAttribute('aria-current', a.dataset.tab === tab);
+    // aria-current="page" is what VoiceOver announces as the current tab.
+    if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
   });
 
   let mod;

@@ -5,21 +5,28 @@ const DIGIT_FIX = { O: '0', o: '0', D: '0', I: '1', l: '1', '|': '1', i: '1', S:
 const fixDigits = (s) => s.replace(/[OoDIl|iSsBZ]/g, (c) => DIGIT_FIX[c]);
 
 // Subsets like TG12/TG30, GG05/GG70, RC5/RC32, SV12/SV94
-const SUBSET = /(?<![A-Za-z0-9])([A-Z]{2})\s?(\d{1,3})\s*\/\s*\1\s?(\d{1,3})(?![0-9])/;
+// A letter O after the first digit is a misread zero (TG1O -> TG10).
+const SUBSET = /(?<![A-Za-z0-9])([A-Z]{2})\s?(\d[\dO]{0,2})\s*\/\s*\1\s?(\d[\dO]{0,2})(?![0-9])/;
+// Scarlet & Violet promos print "SVP EN 085"; TCGdex keeps them in set svp as "085".
+const SV_PROMO = /(?<![A-Za-z0-9])SVP\s*(?:EN\s*)?(\d{1,3})(?![0-9])/;
 // Plain 136/189, tolerant of misread digits
 const PLAIN = /(?<![A-Za-z0-9])([0-9OoDIl|iSsBZ]{1,3})\s*\/\s*([0-9OoDIl|iSsBZ]{1,3})(?![A-Za-z0-9])/g;
 // Black-star promos: SWSH123, SV045, SM60, XY120, BW50, HGSS10, DP40
-const PROMO = /(?<![A-Za-z0-9])(SWSH|HGSS|SVP|SV|SM|XY|BW|DP)\s?(\d{1,3})(?![0-9])/;
+const PROMO = /(?<![A-Za-z0-9])(SWSH|HGSS|SV|SM|XY|BW|DP)\s?(\d{1,3})(?![0-9])/;
 
 /**
  * @param {string} text OCR text
- * @returns {{number: string, total: string|null} | null}
+ * @returns {{number: string, total: string|null, setId?: string} | null}
  */
 export function parseCollectorNumber(text) {
   if (!text) return null;
 
   const sub = text.match(SUBSET);
-  if (sub) return { number: sub[1] + sub[2], total: sub[1] + sub[3] };
+  const o0 = (d) => d.replace(/O/g, '0');
+  if (sub) return { number: sub[1] + o0(sub[2]), total: sub[1] + o0(sub[3]) };
+
+  const svp = text.match(SV_PROMO);
+  if (svp) return { number: svp[1].padStart(3, '0'), total: null, setId: 'svp' };
 
   for (const m of text.matchAll(PLAIN)) {
     // Each side must hold at least one real digit, so words like "S/B" don't count.

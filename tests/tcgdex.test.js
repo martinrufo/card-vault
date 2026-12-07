@@ -143,6 +143,25 @@ describe('searchCards', () => {
     const res = await searchCards('furret 136');
     expect(res.map((c) => c.id)).toEqual(['swsh3-136']);
   });
+  it('says how many matched when a bare number hits more cards than it shows', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ id: `s${i}-25`, localId: '25' }));
+    globalThis.fetch = mockFetch([
+      [/^\/cards\?localId=25$/, many],
+      [/^\/cards\?localId=/, []],
+      [/^\/cards\/s\d+-25$/, card136],
+    ]);
+    const res = await searchCards('25');
+    expect(res.length).toBe(10);
+    expect(res.matched).toBe(12);
+  });
+  it('looks Scarlet & Violet promos up in the svp set', async () => {
+    globalThis.fetch = mockFetch([
+      ['/sets/svp', { id: 'svp', cards: [{ id: 'svp-085', localId: '085' }, { id: 'svp-086', localId: '086' }] }],
+      ['/cards/svp-085', { ...card136, id: 'svp-085', localId: '085' }],
+    ]);
+    expect((await searchCards('SVP 085')).map((c) => c.id)).toEqual(['svp-085']);
+    expect((await findByNumber('085', null, null, 'svp')).map((c) => c.id)).toEqual(['svp-085']);
+  });
   it('treats a bare number alone as the card number', async () => {
     globalThis.fetch = mockFetch([
       [/^\/cards\?localId=136$/, [{ id: 'swsh3-136', localId: '136' }]],

@@ -79,6 +79,17 @@ describe('rankCandidates', () => {
   });
 });
 
+describe('parseCollectorNumber: promos and gallery misreads', () => {
+  it('reads Scarlet & Violet promos ("SVP EN 085") as the svp set', () => {
+    expect(parseCollectorNumber('SVP EN 085')).toEqual({ number: '085', total: null, setId: 'svp' });
+    expect(parseCollectorNumber('SVP 085')).toEqual({ number: '085', total: null, setId: 'svp' });
+  });
+  it('fixes a letter O misread in gallery numbers', () => {
+    expect(parseCollectorNumber('TG1O/TG30')).toEqual({ number: 'TG10', total: 'TG30' });
+    expect(parseCollectorNumber('GG0O/GG70')).toEqual({ number: 'GG00', total: 'GG70' });
+  });
+});
+
 describe('parseSetCode', () => {
   it('reads the set code printed before "EN"', () => {
     expect(parseSetCode('PAL EN 123/193')).toBe('PAL');

@@ -87,8 +87,9 @@ export async function render(el, params) {
     const priceInput = gradedInput('psa10Price', psa10Price, 'PSA 10 sold price', 'e.g. 120');
     const price9Input = gradedInput('psa9Price', psa9Price, 'PSA 9 sold price', 'e.g. 45');
 
-    const q = encodeURIComponent(`${card.name} ${card.number}${card.set?.name ? ' ' + card.set.name : ''}`);
-    const qPsa = encodeURIComponent(`${card.name} ${card.number} PSA`);
+    const printed = `${card.number}${card.set?.official ? '/' + card.set.official : ''}`;
+    const q = encodeURIComponent(`${card.name} ${printed}${card.set?.name ? ' ' + card.set.name : ''}`);
+    const qPsa = encodeURIComponent(`${card.name} ${printed} PSA`);
 
     gradePanel.replaceChildren(
       h('h2', {}, 'Worth grading?'),

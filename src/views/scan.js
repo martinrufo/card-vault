@@ -87,8 +87,10 @@ export function render(el) {
 
   function showSheet(...children) {
     sheet?.remove();
-    sheet = h('div', { class: 'sheet stack', role: 'dialog', 'aria-label': 'Scan result' }, ...children);
+    sheet = h('div', { class: 'sheet stack', role: 'dialog', 'aria-label': 'Scan result', tabindex: '-1' }, ...children);
     wrap.append(sheet);
+    // Move VoiceOver (and keyboard) focus to the result.
+    sheet.focus({ preventScroll: true });
   }
 
   async function capture(fromCanvas = null) {
@@ -154,7 +156,7 @@ export function render(el) {
       offProgress();
       let cands = [];
       if (read.number) {
-        cands = rankCandidates(await findByNumber(read.number, read.total, null), read);
+        cands = rankCandidates(await findByNumber(read.number, read.total, null, read.setId), read);
         // A misread total can land on the wrong set: if the name doesn't fit, also look the number up by name.
         if (read.name && !nameMatches(read.name, cands[0]?.name)) {
           const byName = await findByNumber(read.number, null, read.name).catch(() => []);

@@ -284,7 +284,10 @@ export async function render(el, params) {
       if (!existing) await addItem(card, variant);
       await updateItem(key, { centering: { ...m, thumb: thumbOf(sides.front.canvas), measuredAt: new Date().toISOString() } });
       toast(existing ? 'Centering saved' : 'Added to portfolio · centering saved');
-      location.hash = `#/card/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(variant)}`;
+      // Go back to the card page rather than pushing a new entry, so Back afterwards doesn't reopen centering.
+      const cardHash = `#/card/${encodeURIComponent(card.id)}`;
+      if ((window.__prevHash || '').startsWith(cardHash)) history.back();
+      else location.replace(`${cardHash}?variant=${encodeURIComponent(variant)}`);
     } catch (e) {
       saveBtn.disabled = false;
       toast(e?.offline ? "Couldn't reach the card database" : "Couldn't save");

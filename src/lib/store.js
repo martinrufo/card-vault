@@ -58,6 +58,13 @@ export async function updateItem(key, patch) {
   return result;
 }
 
+/** Change the quantity in one atomic step, so quick taps all count. Stays at 1 or more. */
+export async function adjustQty(key, delta) {
+  let result = null;
+  await update(key, (old) => (old ? (result = { ...old, qty: Math.max(1, old.qty + delta) }) : undefined), items);
+  return result;
+}
+
 /** Move an entry to another version of the same card; merges into an existing entry for that version. */
 export async function changeVariant(key, variant) {
   const old = await getItem(key);
@@ -104,6 +111,16 @@ export class ImportError extends Error {
 const validItem = (it) =>
   it && typeof it.cardId === 'string' && typeof it.variant === 'string' && Number.isInteger(it.qty) && it.qty > 0;
 
+// A hand-edited backup may drop display fields; fill them so sorting and rows still work.
+const normalizeItem = (it) => ({
+  ...it,
+  name: typeof it.name === 'string' && it.name ? it.name : it.cardId,
+  number: typeof it.number === 'string' ? it.number : String(it.number ?? ''),
+  setName: typeof it.setName === 'string' ? it.setName : null,
+  thumb: typeof it.thumb === 'string' ? it.thumb : null,
+  addedAt: typeof it.addedAt === 'string' && !Number.isNaN(Date.parse(it.addedAt)) ? it.addedAt : new Date().toISOString(),
+});
+
 /** Replace the portfolio with a backup file. Throws ImportError and changes nothing if the file is bad. */
 export async function importJSON(text) {
   let data;
@@ -117,7 +134,7 @@ export async function importJSON(text) {
   if (!Array.isArray(data.items) || !data.items.every(validItem)) throw new ImportError('This backup is damaged.');
 
   await clear(items);
-  for (const it of data.items) await set(itemKey(it), it, items);
+  for (const it of data.items) await set(itemKey(it), normalizeItem(it), items);
   const fee = Number(data.settings?.fee);
   if (Number.isFinite(fee) && fee >= 0) await setSettings({ fee });
   return { imported: data.items.length };

@@ -45,9 +45,11 @@ export function render(el, params) {
     try {
       const found = await searchCards(q);
       if (id !== seq) return;
-      status.textContent = found.length
-        ? `${found.length} result${found.length === 1 ? '' : 's'}${found[0]?.brief ? ' · newest sets first · tap a card for its price' : ''}`
-        : 'No cards found. Try just the name, or just the number.';
+      status.textContent = !found.length
+        ? 'No cards found. Try just the name, or just the number.'
+        : found.matched > found.length
+          ? `Showing ${found.length} of ${found.matched} cards with this number. Add the name or the total to narrow it down, like "pikachu 25" or "25/102".`
+          : `${found.length} result${found.length === 1 ? '' : 's'}${found[0]?.brief ? ' · newest sets first · tap a card for its price' : ''}`;
       shown = 0;
       all = found;
       results.replaceChildren();

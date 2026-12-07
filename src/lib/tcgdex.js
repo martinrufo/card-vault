@@ -103,9 +103,13 @@ async function isPocketSet() {
   return (setId) => (ids ? ids.has(setId) : POCKET_FALLBACK.test(setId));
 }
 
+// Non-enumerable, so the array still compares and spreads like a plain list.
+const withMatched = (arr, n) => Object.defineProperty(arr, 'matched', { value: n, enumerable: false });
+
+/** Full details for up to MAX_DETAILS ids; `.matched` says how many ids there were in all. */
 async function details(ids) {
-  const out = await Promise.all(ids.slice(0, MAX_DETAILS).map((id) => getCard(id).catch(() => null)));
-  return out.filter(Boolean);
+  const out = (await Promise.all(ids.slice(0, MAX_DETAILS).map((id) => getCard(id).catch(() => null)))).filter(Boolean);
+  return withMatched(out, ids.length);
 }
 
 /**
@@ -113,10 +117,18 @@ async function details(ids) {
  * @param {string} number as printed, e.g. "136", "025", "TG12"
  * @param {string|null} total as printed, e.g. "189", "TG30"
  * @param {string|null} [name] name hint, narrows the fallback search
+ * @param {string|null} [setId] set the printed code names, e.g. "svp"
  * @returns {Promise<CardInfo[]>}
  */
-export async function findByNumber(number, total, name = null) {
+export async function findByNumber(number, total, name = null, setId = null) {
   const forms = numberVariants(number);
+
+  // The printed code already names the set (Scarlet & Violet promos).
+  if (setId) {
+    const set = await api(`/sets/${encodeURIComponent(setId)}`);
+    const ids = (set?.cards || []).filter((c) => forms.includes(c.localId)).map((c) => c.id);
+    if (ids.length) return details(ids);
+  }
 
   const totalNum = total ? Number(String(total).replace(/^[A-Z]+/, '')) : NaN;
   if (Number.isFinite(totalNum) && totalNum > 0) {
@@ -152,8 +164,8 @@ export async function searchCards(q) {
   const num = parseCollectorNumber(query) || (bare ? { number: bare[1], total: null } : null);
   const name = query.replace(/\S*\d\S*/g, ' ').replace(/\s+/g, ' ').trim() || null;
   if (num) {
-    const found = await findByNumber(num.number, num.total, name);
-    if (found.length || !name) return rankCandidates(found, { total: num.total, name });
+    const found = await findByNumber(num.number, num.total, name, num.setId ?? null);
+    if (found.length || !name) return withMatched(rankCandidates(found, { total: num.total, name }), found.matched ?? found.length);
   }
   return searchByName(name || query);
 }

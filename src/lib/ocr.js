@@ -257,6 +257,7 @@ export async function recognizeCard(canvas) {
   return {
     number: num?.number ?? null,
     total: num?.total ?? null,
+    setId: num?.setId ?? null,
     name: parseName(nameText),
     setCode,
     rawText: `${nameText}\n---\n${numText}`,

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  listItems, addItem, updateItem, removeItem, changeVariant, getSettings, setSettings,
+  listItems, addItem, updateItem, removeItem, changeVariant, adjustQty, getSettings, setSettings,
   exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard, putCachedCard, ImportError, _clearAll,
 } from '../src/lib/store.js';
 
@@ -32,6 +32,26 @@ describe('portfolio items', () => {
     expect((await listItems())[0]).toMatchObject({ qty: 5, psa10Price: 40 });
     await removeItem('swsh3-136|normal');
     expect(await listItems()).toEqual([]);
+  });
+});
+
+describe('adjustQty', () => {
+  it('applies every tap, even when taps overlap', async () => {
+    await addItem(card(), 'normal');
+    await Promise.all([adjustQty('swsh3-136|normal', 1), adjustQty('swsh3-136|normal', 1)]);
+    expect((await listItems())[0].qty).toBe(3);
+  });
+  it('never goes below 1 (removal is a separate, confirmed step)', async () => {
+    await addItem(card(), 'normal');
+    expect((await adjustQty('swsh3-136|normal', -1)).qty).toBe(1);
+  });
+});
+
+describe('import of hand-edited backups', () => {
+  it('fills in missing fields so sorting and display keep working', async () => {
+    await importJSON(JSON.stringify({ app: 'card-vault', version: 1, items: [{ cardId: 'swsh3-136', variant: 'normal', qty: 2 }] }));
+    expect((await listItems())[0]).toMatchObject({ name: 'swsh3-136', number: '', setName: null, thumb: null });
+    expect(typeof (await listItems())[0].addedAt).toBe('string');
   });
 });
 

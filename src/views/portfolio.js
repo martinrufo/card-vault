@@ -1,5 +1,5 @@
 import { h, toast, usd } from '../ui/dom.js';
-import { listItems, updateItem, removeItem, changeVariant, getSettings, setSettings, exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard } from '../lib/store.js';
+import { listItems, updateItem, removeItem, changeVariant, adjustQty, getSettings, setSettings, exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard } from '../lib/store.js';
 import { loadCard } from '../lib/cards.js';
 import { priceFor, priceVariants, variantLabel } from '../lib/pricing.js';
 import { portfolioTotals, itemKey } from '../lib/totals.js';
@@ -12,7 +12,8 @@ export async function render(el) {
   let settings = await getSettings();
   const prices = new Map(); // itemKey -> usd|null
   const rawPriced = new Map(); // itemKey -> whether the price is TCGplayer's (vs your own value)
-  const fetchedAt = new Map(); // cardId -> ISO
+  const updatedAt = new Map(); // cardId -> when TCGplayer last updated its prices (ISO)
+  const failed = new Set(); // cardIds that couldn't load (offline, nothing cached)
   const cardsById = new Map(); // cardId -> CardInfo, for the edit sheet's versions
   const ownValue = (it) => (typeof it.myValue === 'number' ? it.myValue : null);
   let staleCount = 0;
@@ -65,16 +66,21 @@ export async function render(el) {
 
   function renderHeader() {
     const t = portfolioTotals(items, prices);
-    const pending = items.filter((it) => !prices.has(itemKey(it))).length;
-    const times = [...fetchedAt.values()].map((s) => new Date(s).getTime());
+    const copies = (list) => list.reduce((n, it) => n + it.qty, 0);
+    const pending = copies(items.filter((it) => !prices.has(itemKey(it))));
+    const unloaded = copies(items.filter((it) => failed.has(it.cardId) && prices.get(itemKey(it)) == null));
+    const unpriced = t.unpriced - pending - unloaded;
+    // The oldest TCGplayer update among your cards: the honest "as of" for the total.
+    const times = [...updatedAt.values()].map((s) => new Date(s).getTime()).filter((n) => !Number.isNaN(n));
     const asOf = times.length ? new Date(Math.min(...times)) : null;
     header.replaceChildren(...[
       h('div', { class: 'total num' }, usd(t.total)),
       h('div', { class: 'muted small' },
         `${t.cards} card${t.cards === 1 ? '' : 's'}`,
-        asOf ? ` · TCGplayer prices as of ${asOf.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '',
+        asOf ? ` · TCGplayer prices updated ${asOf.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : '',
         pending ? ` · updating ${pending}…` : ''),
-      t.unpriced - pending > 0 ? h('div', { class: 'small', style: { color: 'var(--accent)' } }, `${t.unpriced - pending} card${t.unpriced - pending === 1 ? '' : 's'} unpriced, not in the total`) : null,
+      unpriced > 0 ? h('div', { class: 'small', style: { color: 'var(--accent)' } }, `${unpriced} card${unpriced === 1 ? '' : 's'} with no price, not in the total`) : null,
+      unloaded > 0 ? h('div', { class: 'small muted' }, `${unloaded} card${unloaded === 1 ? '' : 's'} couldn't load (offline?), not in the total`) : null,
       staleCount ? h('div', { class: 'small muted' }, `Offline: ${staleCount} price${staleCount === 1 ? '' : 's'} from an earlier day`) : null,
     ].filter(Boolean));
   }
@@ -132,7 +138,7 @@ export async function render(el) {
           h('div', { class: 'i-meta' }, [it.setName, `#${it.number}`, variantLabel(it.variant)].filter(Boolean).join(' · ')),
           it.notes ? h('div', { class: 'i-meta', style: { fontStyle: 'italic' } }, it.notes) : null),
         h('div', { class: 'i-val num' },
-          !known ? h('span', { class: 'muted' }, '…') : typeof p === 'number' ? usd(p * it.qty) : h('span', { class: 'muted small' }, 'No price'),
+          !known ? h('span', { class: 'muted' }, '…') : typeof p === 'number' ? usd(p * it.qty) : h('span', { class: 'muted small' }, failed.has(it.cardId) ? 'Offline' : 'No price'),
           mine ? h('div', { class: 'muted small' }, 'your value') : null,
           typeof p === 'number' && it.qty > 1 ? h('div', { class: 'muted small' }, `${usd(p)} ea`) : null)),
       h('div', { class: 'i-side' },
@@ -183,7 +189,7 @@ export async function render(el) {
       toast('Removed');
     };
 
-    editor = h('div', { class: 'sheet stack', role: 'dialog', 'aria-label': `Edit ${it.name}` },
+    editor = h('div', { class: 'sheet stack', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Edit ${it.name}` },
       h('h2', { style: { margin: 0 } }, it.name),
       h('div', { class: 'muted small' }, [it.setName, `#${it.number}`].filter(Boolean).join(' · ')),
       h('label', { class: 'field' }, h('span', {}, 'Version'), version),
@@ -202,13 +208,14 @@ export async function render(el) {
   }
 
   async function changeQty(it, d) {
-    const next = it.qty + d;
     const key = itemKey(it);
-    if (next <= 0) {
+    const current = items.find((x) => itemKey(x) === key)?.qty ?? it.qty;
+    if (d < 0 && current <= 1) {
       if (!confirm(`Remove ${it.name} (${variantLabel(it.variant)}) from your portfolio?`)) return;
       await removeItem(key);
     } else {
-      await updateItem(key, { qty: next });
+      // Atomic, so two quick taps both count.
+      await adjustQty(key, d);
     }
     items = await listItems();
     refreshAll();
@@ -222,7 +229,9 @@ export async function render(el) {
   }
 
   function applyCard(card, stale) {
-    fetchedAt.set(card.id, card.fetchedAt);
+    const tcgUpdated = card.pricing?.tcgplayer?.updated;
+    if (tcgUpdated) updatedAt.set(card.id, tcgUpdated);
+    failed.delete(card.id);
     cardsById.set(card.id, card);
     if (stale) staleCount++;
     for (const it of items.filter((x) => x.cardId === card.id)) {
@@ -251,6 +260,7 @@ export async function render(el) {
           const { card, stale } = await loadCard(id);
           applyCard(card, stale);
         } catch {
+          failed.add(id);
           for (const it of items.filter((x) => x.cardId === id)) prices.set(itemKey(it), ownValue(it));
         }
         if (alive && performance.now() - lastPaint > 250) {
