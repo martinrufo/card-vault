@@ -1,4 +1,13 @@
-export const itemKey = (it) => `${it.cardId}|${it.variant}`;
+/** Entry key. Raw cards keep v1's `cardId|variant`; graded copies add `|PSA-10` and `|cert` if known. */
+export const itemKey = (it) => {
+  const base = `${it.cardId}|${it.variant}`;
+  if (!it.grade) return base;
+  const g = `${base}|${it.grade.company}-${it.grade.grade}`;
+  return it.grade.cert ? `${g}|${it.grade.cert}` : g;
+};
+
+/** "PSA 10" for a graded entry, null for a raw one. */
+export const gradeLabel = (it) => (it.grade ? `${it.grade.company} ${it.grade.grade}` : null);
 
 /**
  * @param {Array<{cardId: string, variant: string, qty: number}>} items

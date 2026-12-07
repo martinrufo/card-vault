@@ -25,9 +25,12 @@ export async function getItem(key) {
   return (await get(key, items)) || null;
 }
 
-/** Add a card; same card + variant bumps the quantity. */
-export async function addItem(card, variant) {
-  const key = itemKey({ cardId: card.id, variant });
+/**
+ * Add a card; the same card + variant (+ grade) bumps the quantity.
+ * @param {{company: string, grade: number, cert?: string}|null} [grade] for a graded slab
+ */
+export async function addItem(card, variant, grade = null) {
+  const key = itemKey({ cardId: card.id, variant, grade });
   let result;
   await update(
     key,
@@ -43,6 +46,7 @@ export async function addItem(card, variant) {
             number: card.number,
             thumb: card.thumb ?? null,
             addedAt: new Date().toISOString(),
+            ...(grade ? { grade } : {}),
           };
       return result;
     },
@@ -69,7 +73,7 @@ export async function adjustQty(key, delta) {
 export async function changeVariant(key, variant) {
   const old = await getItem(key);
   if (!old || old.variant === variant) return old;
-  const newKey = itemKey({ cardId: old.cardId, variant });
+  const newKey = itemKey({ ...old, variant });
   const existing = await getItem(newKey);
   const next = existing ? { ...existing, qty: existing.qty + old.qty } : { ...old, variant };
   await set(newKey, next, items);

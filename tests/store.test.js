@@ -145,3 +145,31 @@ describe('card cache', () => {
     expect((await getCachedCard('old-1', { allowStale: true })).id).toBe('old-1');
   });
 });
+
+describe('graded entries', () => {
+  it('keeps a graded copy apart from the raw card', async () => {
+    await addItem(card(), 'normal', { company: 'PSA', grade: 9 });
+    await addItem(card(), 'normal');
+    const items = await listItems();
+    expect(items).toHaveLength(2);
+    expect(items.find((i) => i.grade)).toMatchObject({ grade: { company: 'PSA', grade: 9 }, qty: 1 });
+  });
+  it('bumps qty for the same graded card', async () => {
+    await addItem(card(), 'normal', { company: 'PSA', grade: 9 });
+    const again = await addItem(card(), 'normal', { company: 'PSA', grade: 9 });
+    expect(again.qty).toBe(2);
+  });
+  it('keeps the grade when the version changes', async () => {
+    await addItem(card(), 'normal', { company: 'CGC', grade: 9.5 });
+    const moved = await changeVariant('swsh3-136|normal|CGC-9.5', 'reverse-holofoil');
+    expect(moved.grade).toEqual({ company: 'CGC', grade: 9.5 });
+    expect((await listItems()).map((i) => i.variant)).toEqual(['reverse-holofoil']);
+  });
+  it('imports a v1 backup (no grade fields) with the same keys', async () => {
+    const v1 = { app: 'card-vault', version: 1, items: [{ cardId: 'swsh3-136', variant: 'normal', qty: 2, name: 'Furret', number: '136' }] };
+    await importJSON(JSON.stringify(v1));
+    const again = await addItem(card(), 'normal');
+    expect(again.qty).toBe(3);
+    expect(await listItems()).toHaveLength(1);
+  });
+});

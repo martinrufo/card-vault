@@ -19,3 +19,11 @@ describe('portfolioTotals', () => {
     expect(portfolioTotals(items, prices).total).toBe(0.3);
   });
 });
+
+describe('itemKey', () => {
+  it('is cardId|variant for raw cards (same as v1)', () => expect(itemKey({ cardId: 'a', variant: 'normal' })).toBe('a|normal'));
+  it('adds the grade for graded cards', () =>
+    expect(itemKey({ cardId: 'a', variant: 'normal', grade: { company: 'PSA', grade: 10 } })).toBe('a|normal|PSA-10'));
+  it('adds the cert when there is one', () =>
+    expect(itemKey({ cardId: 'a', variant: 'normal', grade: { company: 'PSA', grade: 10, cert: '123' } })).toBe('a|normal|PSA-10|123'));
+});

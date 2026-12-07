@@ -2,7 +2,7 @@ import { h, toast, usd } from '../ui/dom.js';
 import { listItems, updateItem, removeItem, changeVariant, adjustQty, getSettings, setSettings, exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard } from '../lib/store.js';
 import { loadCard } from '../lib/cards.js';
 import { priceFor, priceVariants, variantLabel } from '../lib/pricing.js';
-import { portfolioTotals, itemKey } from '../lib/totals.js';
+import { portfolioTotals, itemKey, gradeLabel } from '../lib/totals.js';
 import { isStandalone, isIOS, storageProtected } from '../lib/platform.js';
 
 const CONCURRENCY = 5;
@@ -134,7 +134,7 @@ export async function render(el) {
       h('a', { class: 'i-link', href: `#/card/${encodeURIComponent(it.cardId)}?variant=${encodeURIComponent(it.variant)}` },
         it.thumb ? h('img', { src: it.thumb, alt: '', loading: 'lazy' }) : h('div', { class: 'ph' }),
         h('div', { style: { minWidth: 0 } },
-          h('div', { class: 'i-name' }, it.name, it.centering ? h('span', { class: 'badge', title: 'Best grade the centering allows' }, `PSA ≤${it.centering.ceiling}`) : null),
+          h('div', { class: 'i-name' }, it.name, it.grade ? h('span', { class: 'badge grade' }, gradeLabel(it)) : null, it.centering ? h('span', { class: 'badge', title: 'Best grade the centering allows' }, `PSA ≤${it.centering.ceiling}`) : null),
           h('div', { class: 'i-meta' }, [it.setName, `#${it.number}`, variantLabel(it.variant)].filter(Boolean).join(' · ')),
           it.notes ? h('div', { class: 'i-meta', style: { fontStyle: 'italic' } }, it.notes) : null),
         h('div', { class: 'i-val num' },
@@ -235,8 +235,9 @@ export async function render(el) {
     cardsById.set(card.id, card);
     if (stale) staleCount++;
     for (const it of items.filter((x) => x.cardId === card.id)) {
-      const p = priceFor(card, it.variant);
-      // Raw TCGplayer price first; your own value only fills a gap.
+      // Raw TCGplayer price first; your own value only fills a gap. A slab is never worth the raw
+      // price, so graded copies use only your value until graded prices arrive.
+      const p = it.grade ? null : priceFor(card, it.variant);
       prices.set(itemKey(it), p ? p.usd : ownValue(it));
       rawPriced.set(itemKey(it), !!p);
     }
