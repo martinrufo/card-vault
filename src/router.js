@@ -3,7 +3,7 @@ const VIEWS = {
   search: [],
   card: ['id'],
   center: ['id'],
-  portfolio: [],
+  vault: [],
 };
 
 /**
@@ -15,7 +15,8 @@ export function route(hash) {
   const raw = (hash || '').replace(/^#\/?/, '');
   const [path, query = ''] = raw.split('?');
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
-  const view = parts[0];
+  // "Portfolio" was renamed "Vault"; old links and bookmarks keep working.
+  const view = parts[0] === 'portfolio' ? 'vault' : parts[0];
   if (!view || !(view in VIEWS)) return { view: 'scan', params: {} };
 
   const params = {};

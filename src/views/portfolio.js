@@ -55,14 +55,14 @@ export async function render(el) {
   const settingsPanel = h('div', { class: 'panel stack', style: { marginTop: '24px' } },
     h('h2', {}, 'Settings & backup'),
     h('label', { class: 'field' }, h('span', {}, 'Grading fee per card ($)'), feeInput),
-    h('p', { class: 'muted small', style: { margin: 0 } }, 'Your portfolio is saved only on this phone. Export a backup now and then.'),
+    h('p', { class: 'muted small', style: { margin: 0 } }, 'Your Vault is saved only on this phone. Export a backup now and then.'),
     storageLine,
     h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: onExport }, 'Export backup'),
       h('button', { class: 'btn', onclick: () => importInput.click() }, 'Import backup')),
     importInput);
 
-  el.append(h('h1', {}, 'Portfolio'), header, banner, controls, list, settingsPanel);
+  el.append(h('h1', {}, 'Vault'), header, banner, controls, list, settingsPanel);
 
   function renderHeader() {
     const t = portfolioTotals(items, prices);
@@ -95,7 +95,7 @@ export async function render(el) {
     }
     if (await needsBackupReminder()) {
       banner.append(h('div', { class: 'banner', style: { marginTop: '12px' } },
-        h('span', {}, "No recent backup. If Safari clears this site's data, your portfolio is gone."),
+        h('span', {}, "No recent backup. If Safari clears this site's data, your Vault is gone."),
         h('button', { class: 'btn', style: { minHeight: '36px', flex: '0 0 auto' }, onclick: onExport }, 'Back up')));
     }
   }
@@ -181,7 +181,7 @@ export async function render(el) {
       toast('Saved');
     };
     const remove = async () => {
-      if (!confirm(`Remove all ${it.qty} of ${it.name} (${variantLabel(it.variant)}) from your portfolio?`)) return;
+      if (!confirm(`Remove all ${it.qty} of ${it.name} (${variantLabel(it.variant)}) from your Vault?`)) return;
       await removeItem(key);
       closeEditor();
       items = await listItems();
@@ -202,7 +202,7 @@ export async function render(el) {
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', onclick: save }, 'Save'),
         h('button', { class: 'btn', onclick: closeEditor }, 'Cancel')),
-      h('button', { class: 'btn ghost block', style: { color: 'var(--danger, #e5484d)' }, onclick: remove }, 'Remove from portfolio'));
+      h('button', { class: 'btn ghost block', style: { color: 'var(--danger, #e5484d)' }, onclick: remove }, 'Remove from Vault'));
     document.body.append(editor);
     version.focus();
   }
@@ -211,7 +211,7 @@ export async function render(el) {
     const key = itemKey(it);
     const current = items.find((x) => itemKey(x) === key)?.qty ?? it.qty;
     if (d < 0 && current <= 1) {
-      if (!confirm(`Remove ${it.name} (${variantLabel(it.variant)}) from your portfolio?`)) return;
+      if (!confirm(`Remove ${it.name} (${variantLabel(it.variant)}) from your Vault?`)) return;
       await removeItem(key);
     } else {
       // Atomic, so two quick taps both count.
@@ -308,7 +308,7 @@ export async function render(el) {
     const f = importInput.files?.[0];
     importInput.value = '';
     if (!f) return;
-    if (items.length && !confirm(`Replace your ${items.length} portfolio entr${items.length === 1 ? 'y' : 'ies'} with this backup?`)) return;
+    if (items.length && !confirm(`Replace your ${items.length} Vault entr${items.length === 1 ? 'y' : 'ies'} with this backup?`)) return;
     try {
       const { imported } = await importJSON(await f.text());
       items = await listItems();

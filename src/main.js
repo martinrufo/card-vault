@@ -1,12 +1,16 @@
 import './styles.css';
 import { route } from './router.js';
+import { icon } from './ui/icons.js';
+
+// Icons above each tab label.
+document.querySelectorAll('#tabs a').forEach((a) => a.prepend(icon(a.dataset.tab, { size: 24 })));
 
 const views = {
   scan: () => import('./views/scan.js'),
   search: () => import('./views/search.js'),
   card: () => import('./views/card.js'),
   center: () => import('./views/center.js'),
-  portfolio: () => import('./views/portfolio.js'),
+  vault: () => import('./views/portfolio.js'),
 };
 
 const root = document.getElementById('view');

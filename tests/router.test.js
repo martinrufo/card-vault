@@ -15,9 +15,13 @@ describe('route', () => {
   it('decodes search query', () => {
     expect(route('#/search?q=pikachu%20025').params.q).toBe('pikachu 025');
   });
+  it('routes #/vault to the vault view and keeps #/portfolio working', () => {
+    expect(route('#/vault')).toEqual({ view: 'vault', params: {} });
+    expect(route('#/portfolio')).toEqual({ view: 'vault', params: {} });
+  });
   it('parses center and portfolio', () => {
     expect(route('#/center/sv1-25')).toEqual({ view: 'center', params: { id: 'sv1-25' } });
-    expect(route('#/portfolio').view).toBe('portfolio');
+    expect(route('#/portfolio').view).toBe('vault');
   });
   it('unknown routes fall back to scan', () => {
     expect(route('#/nope')).toEqual({ view: 'scan', params: {} });

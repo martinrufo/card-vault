@@ -174,7 +174,7 @@ export async function render(el, params) {
         : cell(m ? `PSA ${m.ceiling}` : '–', m?.back ? 'Max (front+back)' : 'Max grade'));
     saveBtn.disabled = !m;
     const frontNeed = sides.front ? requiredLines(sides.front).length : 4;
-    saveBtn.textContent = !m ? `Check all ${frontNeed} ${frontNeed === 8 ? 'lines' : 'solid lines'} on the front to save` : owned ? 'Save to this card' : 'Add to portfolio & save';
+    saveBtn.textContent = !m ? `Check all ${frontNeed} ${frontNeed === 8 ? 'lines' : 'solid lines'} on the front to save` : owned ? 'Save to this card' : 'Add to Vault & save';
   }
 
   function switchSide(s) {
@@ -283,7 +283,7 @@ export async function render(el, params) {
       const existing = await getItem(key);
       if (!existing) await addItem(card, variant);
       await updateItem(key, { centering: { ...m, thumb: thumbOf(sides.front.canvas), measuredAt: new Date().toISOString() } });
-      toast(existing ? 'Centering saved' : 'Added to portfolio · centering saved');
+      toast(existing ? 'Centering saved' : 'Added to Vault · centering saved');
       // Go back to the card page rather than pushing a new entry, so Back afterwards doesn't reopen centering.
       const cardHash = `#/card/${encodeURIComponent(card.id)}`;
       if ((window.__prevHash || '').startsWith(cardHash)) history.back();

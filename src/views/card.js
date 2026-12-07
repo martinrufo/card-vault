@@ -49,7 +49,7 @@ export async function render(el, params) {
     sourceEl.textContent = (variants.length === 1 ? variantLabel(variant) + ' · ' : '') + priceSource(p) + (stale ? ' · offline, last known' : '');
     seg?.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === variant)));
     const item = await getItem(itemKey({ cardId: card.id, variant }));
-    ownedEl.textContent = item ? `In your portfolio · qty ${item.qty}` : '';
+    ownedEl.textContent = item ? `In your Vault · qty ${item.qty}` : '';
     renderGrade(item, p);
   }
 
@@ -108,7 +108,7 @@ export async function render(el, params) {
       h('div', {},
         h('div', { class: `verdict ${v.worth === true ? 'good' : v.worth === false ? 'bad' : ''}` },
           measured ? '' : 'Before measuring: ', v.text),
-        h('div', { class: 'muted small' }, `Rule of thumb, not a guarantee. Grading fee $${settings.fee}, change it in Portfolio.`))
+        h('div', { class: 'muted small' }, `Rule of thumb, not a guarantee. Grading fee $${settings.fee}, change it in Vault settings.`))
     );
   }
 
@@ -129,9 +129,9 @@ export async function render(el, params) {
             await updateItem(itemKey(it), { wear: local.wear, psa10Price: local.psa10Price, psa9Price: local.psa9Price });
           }
           navigator.storage?.persist?.();
-          toast((await needsBackupReminder()) ? `Added · qty ${it.qty} · back up in Portfolio` : `Added · qty ${it.qty}`);
+          toast((await needsBackupReminder()) ? `Added · qty ${it.qty} · back up in Vault` : `Added · qty ${it.qty}`);
           refresh();
-        } }, 'Add to portfolio'),
+        } }, 'Add to Vault'),
         h('a', { class: 'btn', href: `#/center/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(variant)}` }, 'Check centering')),
       gradePanel)
   );
