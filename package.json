@@ -1,0 +1,23 @@
+{
+  "name": "card-vault",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "idb-keyval": "^6.3.0",
+    "jscanify": "^1.4.3",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^29.1.1",
+    "vite": "^8.4.1",
+    "vitest": "^4.1.12"
+  }
+}
