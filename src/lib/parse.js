@@ -1,0 +1,106 @@
+// Turning OCR text from a card into a collector number and name.
+// Crop zones and the "num/den" idea follow t-sinclair2500/pokemon-scanner (MIT).
+
+const DIGIT_FIX = { O: '0', o: '0', D: '0', I: '1', l: '1', '|': '1', i: '1', S: '5', s: '5', B: '8', Z: '2' };
+const fixDigits = (s) => s.replace(/[OoDIl|iSsBZ]/g, (c) => DIGIT_FIX[c]);
+
+// Subsets like TG12/TG30, GG05/GG70, RC5/RC32, SV12/SV94
+const SUBSET = /(?<![A-Za-z0-9])([A-Z]{2})\s?(\d{1,3})\s*\/\s*\1\s?(\d{1,3})(?![0-9])/;
+// Plain 136/189, tolerant of misread digits
+const PLAIN = /(?<![A-Za-z0-9])([0-9OoDIl|iSsBZ]{1,3})\s*\/\s*([0-9OoDIl|iSsBZ]{1,3})(?![A-Za-z0-9])/g;
+// Black-star promos: SWSH123, SV045, SM60, XY120, BW50, HGSS10, DP40
+const PROMO = /(?<![A-Za-z0-9])(SWSH|HGSS|SVP|SV|SM|XY|BW|DP)\s?(\d{1,3})(?![0-9])/;
+
+/**
+ * @param {string} text OCR text
+ * @returns {{number: string, total: string|null} | null}
+ */
+export function parseCollectorNumber(text) {
+  if (!text) return null;
+
+  const sub = text.match(SUBSET);
+  if (sub) return { number: sub[1] + sub[2], total: sub[1] + sub[3] };
+
+  for (const m of text.matchAll(PLAIN)) {
+    // Each side must hold at least one real digit, so words like "S/B" don't count.
+    if (!/\d/.test(m[1]) || !/\d/.test(m[2])) continue;
+    return { number: fixDigits(m[1]), total: fixDigits(m[2]) };
+  }
+
+  const promo = text.match(PROMO);
+  if (promo) return { number: promo[1] + promo[2], total: null };
+
+  return null;
+}
+
+/**
+ * TCGdex zero-pads localId differently per set, so try each form.
+ * @param {string} number
+ * @returns {string[]}
+ */
+export function numberVariants(number) {
+  if (!/^\d+$/.test(number)) return [number];
+  const out = [number];
+  const stripped = String(parseInt(number, 10));
+  const padded = stripped.padStart(3, '0');
+  for (const v of [stripped, padded]) if (!out.includes(v)) out.push(v);
+  return out;
+}
+
+const NAME_NOISE = /\b(basic|stage\s*\d?|hp\s*\d*|v?max|evolves\s+from.*)\b|\d+/gi;
+
+/**
+ * @param {string} text OCR text from the top of the card
+ * @returns {string|null}
+ */
+export function parseName(text) {
+  if (!text) return null;
+  for (const line of text.split(/\n+/)) {
+    const cleaned = line
+      .replace(NAME_NOISE, ' ')
+      .replace(/[^A-Za-zÀ-ÿ'’.\-\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if ((cleaned.match(/[A-Za-zÀ-ÿ]/g) || []).length >= 3) return cleaned;
+  }
+  return null;
+}
+
+function levenshtein(a, b) {
+  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return dp[b.length];
+}
+
+export function nameSimilarity(a, b) {
+  const x = (a || '').toLowerCase().trim();
+  const y = (b || '').toLowerCase().trim();
+  if (!x || !y) return 0;
+  return 1 - levenshtein(x, y) / Math.max(x.length, y.length);
+}
+
+/**
+ * @param {Array<{name: string, set: {official: number|string}}>} cands
+ * @param {{total: string|null, name: string|null}} hint
+ */
+export function rankCandidates(cands, hint) {
+  const total = hint.total ? String(hint.total).replace(/^[A-Z]+/, '') : null;
+  const score = (c) => {
+    let s = 0;
+    if (total && Number(c.set?.official) === Number(total)) s += 2;
+    if (hint.name && nameSimilarity(hint.name, c.name) >= 0.6) s += 1 + nameSimilarity(hint.name, c.name) * 0.01;
+    return s;
+  };
+  return cands
+    .map((c, i) => ({ c, i, s: score(c) }))
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map((x) => x.c);
+}
