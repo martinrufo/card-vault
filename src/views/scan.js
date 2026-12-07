@@ -23,6 +23,7 @@ export function render(el) {
   el.append(wrap);
 
   let stream = null;
+  let alive = true;
   let busy = false;
   let sheet = null;
   let frozen = null;
@@ -30,10 +31,13 @@ export function render(el) {
   async function startCamera() {
     if (!navigator.mediaDevices?.getUserMedia) return noCamera('This browser has no camera access here.');
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      const s = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false,
       });
+      // The user may have left Scan while the permission prompt was up: don't leave the camera on.
+      if (!alive) return s.getTracks().forEach((t) => t.stop());
+      stream = s;
       video.srcObject = stream;
       await video.play().catch(() => {});
     } catch (e) {
@@ -96,6 +100,7 @@ export function render(el) {
         cands = rankCandidates(await findByNumber(read.number, read.total, null), read);
         if (!cands.length && read.name) cands = rankCandidates(await findByNumber(read.number, null, read.name), read);
       }
+      if (!alive) return;
       if (!cands.length && read.name) {
         const q = [read.name, read.number].filter(Boolean).join(' ');
         location.hash = `#/search?q=${encodeURIComponent(q)}`;
@@ -171,6 +176,7 @@ export function render(el) {
   setTimeout(() => loadOpenCV().catch(() => {}), 1500);
 
   return () => {
+    alive = false;
     stream?.getTracks().forEach((t) => t.stop());
   };
 }

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   listItems, addItem, updateItem, removeItem, getSettings, setSettings,
-  exportJSON, importJSON, needsBackupReminder, getCachedCard, putCachedCard, ImportError, _clearAll,
+  exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard, putCachedCard, ImportError, _clearAll,
 } from '../src/lib/store.js';
 
 const card = (id = 'swsh3-136') => ({
@@ -68,10 +68,15 @@ describe('needsBackupReminder', () => {
   it('is false with nothing to back up', async () => {
     expect(await needsBackupReminder()).toBe(false);
   });
-  it('is true until exported, then again after 14 days', async () => {
+  it('building a backup alone does not count as backing up', async () => {
+    await addItem(card(), 'normal');
+    await exportJSON();
+    expect(await needsBackupReminder()).toBe(true);
+  });
+  it('is true until a backup is marked done, then again after 14 days', async () => {
     await addItem(card(), 'normal');
     expect(await needsBackupReminder()).toBe(true);
-    await exportJSON();
+    await markExported();
     expect(await needsBackupReminder()).toBe(false);
     const later = new Date(Date.now() + 15 * 24 * 3600 * 1000);
     expect(await needsBackupReminder(later)).toBe(true);

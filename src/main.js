@@ -24,7 +24,20 @@ async function render() {
     a.toggleAttribute('aria-current', a.dataset.tab === tab);
   });
 
-  const mod = await views[view]();
+  let mod;
+  try {
+    mod = await views[view]();
+  } catch {
+    // A new version was deployed and this tab's old code chunks are gone: reload once to get the new app.
+    if (!sessionStorage.getItem('cv-reloaded')) {
+      sessionStorage.setItem('cv-reloaded', '1');
+      location.reload();
+      return;
+    }
+    root.textContent = "Couldn't load this screen. Check your connection and reload.";
+    return;
+  }
+  sessionStorage.removeItem('cv-reloaded');
   if (id !== renderId) return; // a newer navigation won
   root.replaceChildren();
   root.dataset.view = view;

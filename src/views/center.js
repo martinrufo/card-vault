@@ -1,5 +1,6 @@
 import { h, toast } from '../ui/dom.js';
-import { centeringRatios, psaCeiling } from '../lib/centering.js';
+import { centeringRatios } from '../lib/centering.js';
+import { requiredLines, isReady, measurement } from '../lib/centerstate.js';
 import { detectEdges, grayOf } from '../lib/edges.js';
 import { straighten, toCanvas } from '../lib/ocr.js';
 import { loadCard } from '../lib/cards.js';
@@ -26,6 +27,14 @@ export async function render(el, params) {
   let side = 'front';
   let selected = 1;
   const view = { s: 1, tx: 0, ty: 0 };
+
+  let owned = false;
+  try {
+    const { card } = await loadCard(params.id);
+    owned = !!(await getItem(itemKey({ cardId: card.id, variant: params.variant || defaultVariant(card) })));
+  } catch {
+    /* offline: treat as not owned; save will retry the lookup */
+  }
 
   if (window.__lastCapture && window.__lastCaptureFor === params.id) {
     sides.front = await prepare(window.__lastCapture, true);
@@ -150,20 +159,22 @@ export async function render(el, params) {
   }
 
   function renderReadout() {
-    const f = ready(sides.front) && centeringRatios(sides.front.outer, sides.front.inner);
-    const b = ready(sides.back) && centeringRatios(sides.back.outer, sides.back.inner);
+    const m = measurement(sides);
     const curSide = sides[side];
     const cur = curSide && centeringRatios(curSide.outer, curSide.inner);
     const cell = (val, lbl) => h('div', {}, h('div', { class: 'r-val num' }, val), h('div', { class: 'r-lbl' }, lbl));
-    const left = curSide ? INNER.filter((i) => !curSide.confirmed.has(i)).length : 4;
+    const need = curSide ? requiredLines(curSide) : [];
+    const done = curSide ? need.filter((i) => curSide.confirmed.has(i)).length : 0;
+    const what = need.length === 8 ? 'lines' : 'solid lines';
     readout.replaceChildren(
       cell(cur ? cur.lr.join('/') : '–', 'Left / Right'),
       cell(cur ? cur.tb.join('/') : '–', 'Top / Bottom'),
-      curSide && left > 0
-        ? cell(`${4 - left}/4`, 'Solid lines checked')
-        : cell(f ? `PSA ${psaCeiling(f, b || undefined)}` : '–', b ? 'Max (front+back)' : 'Max grade'));
-    saveBtn.disabled = !f;
-    saveBtn.textContent = f ? 'Save' : 'Check all 4 solid lines to save';
+      curSide && !isReady(curSide)
+        ? cell(`${done}/${need.length}`, `${what[0].toUpperCase() + what.slice(1)} checked`)
+        : cell(m ? `PSA ${m.ceiling}` : '–', m?.back ? 'Max (front+back)' : 'Max grade'));
+    saveBtn.disabled = !m;
+    const frontNeed = sides.front ? requiredLines(sides.front).length : 4;
+    saveBtn.textContent = !m ? `Check all ${frontNeed} ${frontNeed === 8 ? 'lines' : 'solid lines'} on the front to save` : owned ? 'Save to this card' : 'Add to portfolio & save';
   }
 
   function switchSide(s) {
@@ -262,20 +273,17 @@ export async function render(el, params) {
 
   // ---------- save ----------
   async function save() {
-    const f = sides.front && centeringRatios(sides.front.outer, sides.front.inner);
-    if (!f) return;
-    const b = sides.back && centeringRatios(sides.back.outer, sides.back.inner);
+    const m = measurement(sides);
+    if (!m) return;
     saveBtn.disabled = true;
     try {
       const { card } = await loadCard(params.id);
       const variant = params.variant || defaultVariant(card);
       const key = itemKey({ cardId: card.id, variant });
-      let item = await getItem(key);
-      if (!item) item = await addItem(card, variant);
-      await updateItem(key, {
-        centering: { front: f, ...(b ? { back: b } : {}), ceiling: psaCeiling(f, b || undefined), thumb: thumbOf(sides.front.canvas), measuredAt: new Date().toISOString() },
-      });
-      toast(item.qty === 1 && !item.centering ? 'Saved · added to portfolio' : 'Centering saved');
+      const existing = await getItem(key);
+      if (!existing) await addItem(card, variant);
+      await updateItem(key, { centering: { ...m, thumb: thumbOf(sides.front.canvas), measuredAt: new Date().toISOString() } });
+      toast(existing ? 'Centering saved' : 'Added to portfolio · centering saved');
       location.hash = `#/card/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(variant)}`;
     } catch (e) {
       saveBtn.disabled = false;
@@ -300,25 +308,22 @@ async function prepare(canvas, straightened) {
   const h = c.height;
   if (straightened) {
     const { outer, inner } = detectEdges(grayOf(c), w, h);
-    return { canvas: c, outer, inner, confirmed: new Set() };
+    return { canvas: c, outer, inner, confirmed: new Set(), straightened: true };
   }
   const ox = Math.round(w * 0.08);
   const oy = Math.round(h * 0.08);
   return {
     canvas: c,
     confirmed: new Set(),
+    straightened: false,
     outer: { left: ox, right: w - ox, top: oy, bottom: h - oy },
     inner: { left: ox + Math.round(w * 0.04), right: w - ox - Math.round(w * 0.04), top: oy + Math.round(h * 0.03), bottom: h - oy - Math.round(h * 0.03) },
   };
 }
 
-// Inner guides start as guesses; each must be touched before a grade is shown.
-const INNER = [1, 2, 5, 6];
+// Guides start as guesses; the ones requiredLines() names must be touched before a grade counts.
 function confirm(s, i) {
-  if (INNER.includes(i)) s.confirmed.add(i);
-}
-function ready(s) {
-  return !!s && INNER.every((i) => s.confirmed.has(i));
+  s.confirmed.add(i);
 }
 
 function clampLine(s, L, v) {

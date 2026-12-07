@@ -71,10 +71,14 @@ export async function setSettings(patch) {
   return next;
 }
 
+/** Build the backup file text. Does not count as a backup until markExported() after it was saved/shared. */
 export async function exportJSON() {
-  const now = new Date().toISOString();
-  const s = await setSettings({ lastExportAt: now });
-  return JSON.stringify({ app: 'card-vault', version: 1, exportedAt: now, items: await listItems(), settings: { fee: s.fee } }, null, 2);
+  const s = await getSettings();
+  return JSON.stringify({ app: 'card-vault', version: 1, exportedAt: new Date().toISOString(), items: await listItems(), settings: { fee: s.fee } }, null, 2);
+}
+
+export async function markExported(at = new Date()) {
+  await setSettings({ lastExportAt: at.toISOString() });
 }
 
 export class ImportError extends Error {
@@ -101,7 +105,8 @@ export async function importJSON(text) {
 
   await clear(items);
   for (const it of data.items) await set(itemKey(it), it, items);
-  if (data.settings?.fee) await setSettings({ fee: Number(data.settings.fee) });
+  const fee = Number(data.settings?.fee);
+  if (Number.isFinite(fee) && fee >= 0) await setSettings({ fee });
   return { imported: data.items.length };
 }
 

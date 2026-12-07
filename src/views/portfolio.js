@@ -1,5 +1,5 @@
 import { h, toast, usd } from '../ui/dom.js';
-import { listItems, updateItem, removeItem, getSettings, setSettings, exportJSON, importJSON, needsBackupReminder, getCachedCard } from '../lib/store.js';
+import { listItems, updateItem, removeItem, getSettings, setSettings, exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard } from '../lib/store.js';
 import { loadCard } from '../lib/cards.js';
 import { priceFor, variantLabel } from '../lib/pricing.js';
 import { portfolioTotals, itemKey } from '../lib/totals.js';
@@ -136,6 +136,7 @@ export async function render(el) {
     renderHeader();
     renderList();
     renderBanner();
+    rebuildBackup();
   }
 
   function applyCard(card, stale) {
@@ -181,8 +182,12 @@ export async function render(el) {
     }
   }
 
+  // Built ahead of time so the share sheet opens straight from the tap (iOS needs the user gesture).
+  let backupText = null;
+  const rebuildBackup = () => exportJSON().then((t) => (backupText = t));
+
   async function onExport() {
-    const json = await exportJSON();
+    const json = backupText ?? (await exportJSON());
     const name = `card-vault-${new Date().toISOString().slice(0, 10)}.json`;
     const file = new File([json], name, { type: 'application/json' });
     try {
@@ -195,8 +200,10 @@ export async function render(el) {
         a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       }
+      await markExported();
       toast('Backup exported');
     } catch (e) {
+      // Cancelled or failed: not a backup, keep reminding.
       if (e?.name !== 'AbortError') toast("Couldn't export");
     }
     renderBanner();
