@@ -1,0 +1,205 @@
+// In-browser card reading: crop the frame, optionally straighten the card (jscanify + OpenCV.js, MIT),
+// then OCR the name strip and number strip with Tesseract.js.
+import { createWorker, PSM } from 'tesseract.js';
+import { parseCollectorNumber, parseName } from './parse.js';
+
+const CARD_RATIO = 63 / 88;
+
+/** Crop the live video to the on-screen card frame, accounting for object-fit: cover. */
+export function captureFrame(video, frameEl) {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  const vr = video.getBoundingClientRect();
+  const scale = Math.max(vr.width / vw, vr.height / vh);
+  const offX = (vr.width - vw * scale) / 2;
+  const offY = (vr.height - vh * scale) / 2;
+  const fr = frameEl.getBoundingClientRect();
+  // Small margin so the card edge is inside the crop for straightening.
+  const m = 0.06;
+  const sx = (fr.left - vr.left - offX - fr.width * m) / scale;
+  const sy = (fr.top - vr.top - offY - fr.height * m) / scale;
+  const sw = (fr.width * (1 + 2 * m)) / scale;
+  const sh = (fr.height * (1 + 2 * m)) / scale;
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw);
+  c.height = Math.round(sh);
+  c.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+
+/** Draw an image/file into a canvas no larger than maxSide. */
+export function toCanvas(source, maxSide = 1600) {
+  const w = source.naturalWidth || source.videoWidth || source.width;
+  const h = source.naturalHeight || source.videoHeight || source.height;
+  const s = Math.min(1, maxSide / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * s);
+  c.height = Math.round(h * s);
+  c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+  return c;
+}
+
+// ---------- straightening (optional, lazy) ----------
+// The OpenCV.js module object is "thenable": resolving a promise with it, or awaiting it, loops forever.
+// So this promise resolves with `true` and callers read window.cv.
+let cvPromise = null;
+export function loadOpenCV() {
+  if (cvPromise) return cvPromise;
+  cvPromise = new Promise((resolve, reject) => {
+    if (window.cv?.Mat) return resolve(true);
+    const s = document.createElement('script');
+    s.src = new URL('vendor/opencv.js', document.baseURI).href;
+    s.async = true;
+    s.onerror = () => {
+      cvPromise = null;
+      reject(new Error('OpenCV failed to load'));
+    };
+    s.onload = () => {
+      const poll = setInterval(() => {
+        if (window.cv?.Mat) {
+          clearInterval(poll);
+          resolve(true);
+        }
+      }, 100);
+    };
+    document.head.append(s);
+  });
+  return cvPromise;
+}
+
+let scanner = null;
+async function getScanner() {
+  if (scanner) return scanner;
+  await loadOpenCV();
+  const { default: Jscanify } = await import('jscanify/client');
+  scanner = new Jscanify();
+  return scanner;
+}
+
+/**
+ * Find the card in the image and flatten it to a 630x880 canvas. Returns null if no convincing card outline.
+ * @param {HTMLCanvasElement} canvas
+ * @param {number} [timeoutMs] give up (and keep loading in the background) if OpenCV isn't ready in time
+ */
+export async function straighten(canvas, timeoutMs = 2500) {
+  let s;
+  try {
+    s = await Promise.race([getScanner(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), timeoutMs))]);
+  } catch {
+    return null;
+  }
+  const cv = window.cv;
+  let mat;
+  let contour;
+  try {
+    mat = cv.imread(canvas);
+    contour = s.findPaperContour(mat);
+    if (!contour) return null;
+    const area = cv.contourArea(contour);
+    if (area < canvas.width * canvas.height * 0.1) return null;
+    const corners = s.getCornerPoints(contour);
+    if (!corners.topLeftCorner || !corners.bottomRightCorner || !corners.topRightCorner || !corners.bottomLeftCorner) return null;
+    // Keep the card's own resolution (capped) so small print like the number stays readable.
+    const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    const w = Math.max(d(corners.topLeftCorner, corners.topRightCorner), d(corners.bottomLeftCorner, corners.bottomRightCorner));
+    const hgt = Math.max(d(corners.topLeftCorner, corners.bottomLeftCorner), d(corners.topRightCorner, corners.bottomRightCorner));
+    // Reject outlines that aren't card-shaped (e.g. just the art box of a full-art card).
+    if (!(hgt > 0) || Math.abs(w / hgt - CARD_RATIO) > 0.08) return null;
+    const outW = Math.round(Math.min(1400, Math.max(630, w)));
+    const out = s.extractPaper(canvas, outW, Math.round(outW / CARD_RATIO), corners);
+    return out || null;
+  } catch {
+    return null;
+  } finally {
+    mat?.delete?.();
+    contour?.delete?.();
+  }
+}
+
+// ---------- OCR ----------
+let workerPromise = null;
+function getWorker() {
+  if (!workerPromise) {
+    workerPromise = createWorker('eng').catch((e) => {
+      workerPromise = null;
+      throw e;
+    });
+  }
+  return workerPromise;
+}
+/** Start downloading the OCR engine early (call when the scan screen opens). */
+export function warmUp() {
+  getWorker().catch(() => {});
+}
+
+/** Crop a fractional region, scale up, grayscale and stretch contrast. */
+function region(src, x0, y0, x1, y1, upscale = 2) {
+  const sx = Math.round(src.width * x0);
+  const sy = Math.round(src.height * y0);
+  const sw = Math.round(src.width * (x1 - x0));
+  const sh = Math.round(src.height * (y1 - y0));
+  const c = document.createElement('canvas');
+  c.width = sw * upscale;
+  c.height = sh * upscale;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  const img = ctx.getImageData(0, 0, c.width, c.height);
+  const d = img.data;
+  let min = 255;
+  let max = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    d[i] = g;
+    if (g < min) min = g;
+    if (g > max) max = g;
+  }
+  const range = Math.max(1, max - min);
+  for (let i = 0; i < d.length; i += 4) {
+    const v = ((d[i] - min) / range) * 255;
+    d[i] = d[i + 1] = d[i + 2] = v;
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+const NUM_WHITELIST = '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/**
+ * Read the collector number and name from a card image (ideally straightened, card filling the canvas).
+ * @param {HTMLCanvasElement} canvas
+ * @returns {Promise<{number: string|null, total: string|null, name: string|null, rawText: string}>}
+ */
+export async function recognizeCard(canvas) {
+  const worker = await getWorker();
+  const read = async (c, psm, whitelist = '') => {
+    await worker.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: whitelist });
+    const { data } = await worker.recognize(c);
+    return data.text || '';
+  };
+
+  // Crop zones (fraction of card) after t-sinclair2500/pokemon-scanner: number at the bottom, name at the top.
+  // Upscale so the tiny number print is ~30px tall for Tesseract.
+  const up = Math.max(2, Math.min(5, Math.round(2400 / canvas.width)));
+  // Modern cards print the number bottom-left; older ones bottom-right.
+  const zones = [
+    [0.02, 0.9, 0.5, 0.985],
+    [0.5, 0.9, 0.98, 0.985],
+    [0.0, 0.84, 1.0, 1.0],
+  ];
+  let numText = '';
+  let num = null;
+  for (const [x0, y0, x1, y1] of zones) {
+    const t = await read(region(canvas, x0, y0, x1, y1, up), PSM.SPARSE_TEXT, NUM_WHITELIST);
+    numText += t + '\n';
+    num = parseCollectorNumber(t);
+    if (num) break;
+  }
+  const nameText = await read(region(canvas, 0.04, 0.02, 0.75, 0.1, Math.max(2, up - 1)), PSM.SINGLE_BLOCK);
+  return {
+    number: num?.number ?? null,
+    total: num?.total ?? null,
+    name: parseName(nameText),
+    rawText: `${nameText}\n---\n${numText}`,
+  };
+}

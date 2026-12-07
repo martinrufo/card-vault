@@ -47,23 +47,18 @@ export function numberVariants(number) {
   return out;
 }
 
-const NAME_NOISE = /\b(basic|stage\s*\d?|hp\s*\d*|v?max|evolves\s+from.*)\b|\d+/gi;
-
 /**
- * @param {string} text OCR text from the top of the card
+ * Best guess at the Pokémon name in OCR text from the top of the card: the longest capitalized word,
+ * ignoring the "Evolves from X" line. Returns one word ("Charizard" for "Charizard ex"); ranking handles the rest.
+ * @param {string} text
  * @returns {string|null}
  */
 export function parseName(text) {
   if (!text) return null;
-  for (const line of text.split(/\n+/)) {
-    const cleaned = line
-      .replace(NAME_NOISE, ' ')
-      .replace(/[^A-Za-zÀ-ÿ'’.\-\s]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if ((cleaned.match(/[A-Za-zÀ-ÿ]/g) || []).length >= 3) return cleaned;
-  }
-  return null;
+  const cleaned = text.replace(/evolves\s+from\s+\S+/gi, ' ');
+  const words = cleaned.match(/[A-ZÀ-Þ][a-zß-ÿ'’.\-]{3,}/g) || [];
+  if (!words.length) return null;
+  return words.reduce((best, w) => (w.length > best.length ? w : best)).replace(/[.\-'’]+$/, '');
 }
 
 function levenshtein(a, b) {
@@ -78,6 +73,14 @@ function levenshtein(a, b) {
     }
   }
   return dp[b.length];
+}
+
+function bestWordSimilarity(hint, name) {
+  const tokens = (hint || '').toLowerCase().match(/[a-zà-ÿ]{3,}/g) || [];
+  const words = (name || '').toLowerCase().match(/[a-zà-ÿ]{3,}/g) || [];
+  let best = 0;
+  for (const t of tokens) for (const w of words) best = Math.max(best, nameSimilarity(t, w));
+  return Math.max(best, nameSimilarity(hint, name));
 }
 
 export function nameSimilarity(a, b) {
@@ -96,7 +99,10 @@ export function rankCandidates(cands, hint) {
   const score = (c) => {
     let s = 0;
     if (total && Number(c.set?.official) === Number(total)) s += 2;
-    if (hint.name && nameSimilarity(hint.name, c.name) >= 0.6) s += 1 + nameSimilarity(hint.name, c.name) * 0.01;
+    if (hint.name) {
+      const sim = bestWordSimilarity(hint.name, c.name);
+      if (sim >= 0.6) s += 1 + sim * 0.01;
+    }
     return s;
   };
   return cands

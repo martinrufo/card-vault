@@ -40,10 +40,15 @@ describe('numberVariants', () => {
 });
 
 describe('parseName', () => {
-  it('takes the first wordy line, dropping stage and HP', () => {
+  it('takes the main name word, dropping stage and HP', () => {
     expect(parseName('Furret\nSTAGE 1 HP110')).toBe('Furret');
     expect(parseName('BASIC Pikachu HP 60')).toBe('Pikachu');
-    expect(parseName('STAGE 2 Charizard ex HP330')).toBe('Charizard ex');
+    expect(parseName('STAGE 2 Charizard ex HP330')).toBe('Charizard');
+  });
+  it('copes with real OCR noise from the name strip', () => {
+    expect(parseName('TAGE 1.) F rr\n»N ¢ Furret Er')).toBe('Furret');
+    expect(parseName('wamns/ (Charizard(ss')).toBe('Charizard');
+    expect(parseName('Va hb : Evolves from Charmeleon Put Charizard or\ncL z2% » Charizard 120')).toBe('Charizard');
   });
   it('returns null for junk', () => {
     expect(parseName('12 / ~~ ..')).toBeNull();
@@ -59,6 +64,14 @@ describe('rankCandidates', () => {
   it('uses the name when totals do not decide', () => {
     const c = [mk('a-25', 'Zubat', 100), mk('b-25', 'Pikachu', 102)];
     expect(rankCandidates(c, { total: null, name: 'Pikachv' })[0].id).toBe('b-25');
+  });
+  it('matches a name buried in OCR noise', () => {
+    const c = [mk('a-4', 'Drapion', 102), mk('base1-4', 'Charizard', 102)];
+    expect(rankCandidates(c, { total: '102', name: 'Va hb Charizard or' })[0].id).toBe('base1-4');
+  });
+  it('matches multi-word names like "Charizard ex"', () => {
+    const c = [mk('a-6', 'Toedscool', 165), mk('sv3pt5-6', 'Charizard ex', 165)];
+    expect(rankCandidates(c, { total: '165', name: 'Charizard' })[0].id).toBe('sv3pt5-6');
   });
   it('keeps order when nothing matches', () => {
     const c = [mk('a-1', 'A', 1), mk('b-1', 'B', 2)];
