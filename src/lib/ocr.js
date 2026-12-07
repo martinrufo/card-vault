@@ -66,6 +66,30 @@ export function toCanvas(source, maxSide = 1600) {
   return c;
 }
 
+/** The card's pixels at the index's own size (245×342), ready for fingerprint(). */
+export function cardPixels(canvas) {
+  const width = 245;
+  const height = 342;
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(canvas, 0, 0, width, height);
+  return { data: ctx.getImageData(0, 0, width, height).data, width, height };
+}
+
+/** A centred, card-shaped crop covering `fraction` of the image's limiting side. */
+export function cardCrop(src, fraction) {
+  const w = src.width;
+  const h = src.height;
+  const [cw, ch] = w / h > CARD_RATIO ? [h * fraction * CARD_RATIO, h * fraction] : [w * fraction, (w * fraction) / CARD_RATIO];
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(cw));
+  c.height = Math.max(1, Math.round(ch));
+  c.getContext('2d').drawImage(src, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, c.width, c.height);
+  return c;
+}
+
 // ---------- straightening (optional, lazy) ----------
 // The OpenCV.js module object is "thenable": resolving a promise with it, or awaiting it, loops forever.
 // So this promise resolves with `true` and callers read window.cv.

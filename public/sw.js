@@ -64,6 +64,26 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
+  // The card index changes weekly: answer from the cache at once and refresh it in the background.
+  if (/\/data\/card-index\.(json|bin)$/.test(url.pathname)) {
+    e.respondWith(
+      caches.open(CACHE).then(async (c) => {
+        const hit = await c.match(e.request);
+        const refresh = fetch(e.request)
+          .then((res) => {
+            if (res.ok) c.put(e.request, res.clone());
+            return res;
+          })
+          .catch(() => hit || Response.error());
+        if (hit) {
+          e.waitUntil(refresh.catch(() => {}));
+          return hit;
+        }
+        return refresh;
+      })
+    );
+    return;
+  }
   e.respondWith(
     caches.match(e.request).then(
       (hit) =>
