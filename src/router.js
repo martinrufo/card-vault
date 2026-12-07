@@ -5,6 +5,8 @@ const VIEWS = {
   center: ['id'],
   vault: [],
 };
+// Development tools (e.g. #/dev/accuracy); never routed in the production build.
+if (import.meta.env.DEV) VIEWS.dev = ['page'];
 
 /**
  * Parse a location hash into a view name and params.

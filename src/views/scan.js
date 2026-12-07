@@ -20,7 +20,7 @@ import { parseSlabLabel } from '../lib/slab.js';
 const MARGIN = 0.06 / 1.12; // captureFrame adds 6% around the frame on each side
 // When the card outline wasn't found, the card is somewhere in the middle at an unknown size:
 // try a few centred card-shaped crops and keep whichever the index recognises best.
-const CROPS = [1, 0.92, 0.85, 0.78];
+const CROPS = [1, 0.92, 0.85, 0.78, 0.7, 0.62];
 const MAX_CANDS = 5;
 const READY = 'Fit the card in the frame';
 const HOLD = 'Hold a card in the frame';
@@ -59,7 +59,7 @@ async function cardsByNumber(read) {
  * Identify the card in a photo: artwork fingerprint first, the printed number as confirmation.
  * @param {HTMLCanvasElement} flat  the straightened card, or the plain crop if straightening failed
  * @param {HTMLCanvasElement} inner the plain frame crop
- * @returns {Promise<{cands: object[], confidence: 'high'|'medium'|'low', read: object}>}
+ * @returns {Promise<{cands: object[], confidence: 'high'|'medium'|'low', read: object, picture: {id: string, score: number, margin: number}|null}>}
  */
 export async function recognize(flat, inner) {
   const index = await loadIndex();
@@ -92,7 +92,8 @@ export async function recognize(flat, inner) {
   if (ids.length && !cands.length) throw new TcgdexError("Couldn't reach the card database", { offline: true });
   // Without a picture index (offline, first load failed) fall back to v1's look-alike tie-break.
   if (!index && cands.length > 1) cands = reorderByLook(cands, await lookScores(flat, cands));
-  return { cands, confidence: decision.confidence, read };
+  const picture = matches[0] ? { id: matches[0].id, score: matches[0].score, margin: matches[0].score - (matches[1]?.score ?? 0) } : null;
+  return { cands, confidence: decision.confidence, read, picture };
 }
 
 export function render(el) {
