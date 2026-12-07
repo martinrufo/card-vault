@@ -126,12 +126,13 @@ export async function findByNumber(number, total, name = null) {
 export async function searchCards(q) {
   const query = (q || '').trim();
   if (!query) return [];
-  const num = parseCollectorNumber(query);
+  const bare = query.match(/(?<![\w/])(\d{1,3})(?![\w/])/);
+  const num = parseCollectorNumber(query) || (bare ? { number: bare[1], total: null } : null);
+  const name = query.replace(/\S*\d\S*/g, ' ').replace(/\s+/g, ' ').trim() || null;
   if (num) {
-    const name = query.replace(/\S*\d\S*/g, ' ').replace(/\s+/g, ' ').trim() || null;
     const found = await findByNumber(num.number, num.total, name);
-    return rankCandidates(found, { total: num.total, name });
+    if (found.length || !name) return rankCandidates(found, { total: num.total, name });
   }
-  const list = (await api(`/cards?name=${encodeURIComponent(query)}&pagination:itemsPerPage=40`)) || [];
+  const list = (await api(`/cards?name=${encodeURIComponent(name || query)}&pagination:itemsPerPage=40`)) || [];
   return list.map(toBrief);
 }

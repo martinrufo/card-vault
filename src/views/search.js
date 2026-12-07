@@ -1,3 +1,74 @@
-export function render(el) {
-  el.textContent = 'search';
+import { h } from '../ui/dom.js';
+import { searchCards } from '../lib/tcgdex.js';
+import { priceFor, defaultVariant } from '../lib/pricing.js';
+import { usd } from '../ui/dom.js';
+
+export function render(el, params) {
+  const input = h('input', {
+    class: 'input',
+    type: 'search',
+    placeholder: 'Name or number, e.g. Pikachu 25/102',
+    enterkeyhint: 'search',
+    autocomplete: 'off',
+    autocapitalize: 'off',
+    spellcheck: 'false',
+    value: params.q || '',
+    'aria-label': 'Search cards',
+  });
+  const status = h('p', { class: 'muted small', 'aria-live': 'polite' });
+  const results = h('div', { class: 'grid' });
+  let seq = 0;
+
+  async function run() {
+    const q = input.value.trim();
+    const id = ++seq;
+    if (q.length < 2) {
+      results.replaceChildren();
+      status.textContent = 'Tip: the number is printed in a bottom corner of the card.';
+      return;
+    }
+    history.replaceState(null, '', `#/search?q=${encodeURIComponent(q)}`);
+    status.textContent = 'Searching…';
+    try {
+      const found = await searchCards(q);
+      if (id !== seq) return;
+      status.textContent = found.length ? `${found.length} result${found.length === 1 ? '' : 's'}` : 'No cards found. Try just the name, or just the number.';
+      results.replaceChildren(...found.map(tile));
+    } catch (e) {
+      if (id !== seq) return;
+      status.replaceChildren(
+        h('span', { class: 'error' }, e.offline ? "Couldn't reach the card database. " : 'Search failed. '),
+        h('a', { href: 'javascript:void 0', onclick: run }, 'Retry')
+      );
+    }
+  }
+
+  let timer;
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(run, 350);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      clearTimeout(timer);
+      input.blur();
+      run();
+    }
+  });
+
+  el.append(h('h1', {}, 'Search'), h('div', { class: 'stack' }, input, status, results));
+  run();
+  if (!params.q) setTimeout(() => input.focus(), 50);
+  return () => clearTimeout(timer);
+}
+
+function tile(c) {
+  const p = c.brief ? null : priceFor(c, defaultVariant(c));
+  return h(
+    'a',
+    { class: 'tile', href: `#/card/${encodeURIComponent(c.id)}` },
+    c.thumb ? h('img', { src: c.thumb, alt: '', loading: 'lazy' }) : h('div', { class: 'ph' }),
+    h('div', { class: 't-name' }, c.name),
+    h('div', { class: 't-meta num' }, [c.set?.name || c.set?.id, c.number].filter(Boolean).join(' · '), p ? ` · ${usd(p.usd)}` : '')
+  );
 }

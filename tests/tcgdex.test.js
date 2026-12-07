@@ -103,4 +103,22 @@ describe('searchCards', () => {
     const res = await searchCards('furret 136/189');
     expect(res[0].id).toBe('swsh3-136');
   });
+  it('treats a bare number next to a name as the card number', async () => {
+    const f = mockFetch([
+      [/^\/cards\?localId=136&name=furret$/, [{ id: 'swsh3-136', localId: '136' }]],
+      [/^\/cards\?localId=/, []],
+      ['/cards/swsh3-136', card136],
+    ]);
+    globalThis.fetch = f;
+    const res = await searchCards('furret 136');
+    expect(res.map((c) => c.id)).toEqual(['swsh3-136']);
+  });
+  it('treats a bare number alone as the card number', async () => {
+    globalThis.fetch = mockFetch([
+      [/^\/cards\?localId=136$/, [{ id: 'swsh3-136', localId: '136' }]],
+      [/^\/cards\?localId=/, []],
+      ['/cards/swsh3-136', card136],
+    ]);
+    expect((await searchCards('136')).map((c) => c.id)).toEqual(['swsh3-136']);
+  });
 });
