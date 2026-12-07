@@ -322,3 +322,15 @@ label.field > span { display: block; font-size: 13px; color: var(--muted); margi
 .review-row { display: flex; align-items: center; gap: 10px; }
 .review-row img, .review-row .ph { width: 40px; aspect-ratio: 63 / 88; border-radius: 4px; object-fit: cover; background: var(--surface-2); }
 .review-row .btn { min-height: 40px; padding: 0 10px; }
+
+/* Slab mode */
+.scan .frame.slab {
+  aspect-ratio: 0.59;
+  height: min(74vw / 0.59, 100dvh - var(--safe-t) - 64px - var(--tabs-h) - var(--safe-b) - 168px);
+  border-radius: 3%;
+}
+.chip-select {
+  appearance: none; -webkit-appearance: none; border: 0; border-radius: 999px; padding: 8px 14px; min-height: 40px;
+  background: var(--surface-2); color: var(--text); font: inherit; font-weight: 800;
+}
+.chip-select[hidden] { display: none; }

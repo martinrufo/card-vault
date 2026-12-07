@@ -2,7 +2,7 @@ import { h } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import {
   captureFrame, toCanvas, straighten, recognizeCard, warmUp, loadOpenCV, sharpness, onOcrProgress, isOcrReady,
-  cardPixels, cardCrop,
+  cardPixels, cardCrop, readLabel,
 } from '../lib/ocr.js';
 import { findByNumber, getCard, TcgdexError } from '../lib/tcgdex.js';
 import { rankCandidates, nameMatches } from '../lib/parse.js';
@@ -15,6 +15,7 @@ import { frameThumb, createSteadyDetector } from '../lib/steady.js';
 import { createSession } from '../lib/scansession.js';
 import { addItem, getItem, adjustQty, removeItem, getCachedCard } from '../lib/store.js';
 import { itemKey } from '../lib/totals.js';
+import { parseSlabLabel } from '../lib/slab.js';
 
 const MARGIN = 0.06 / 1.12; // captureFrame adds 6% around the frame on each side
 // When the card outline wasn't found, the card is somewhere in the middle at an unknown size:
@@ -25,6 +26,11 @@ const READY = 'Fit the card in the frame';
 const HOLD = 'Hold a card in the frame';
 const TICK_MS = 150;
 const UNDO_MS = 4000;
+const SLAB_READY = 'Fit the slab in the frame';
+const COMPANIES = ['PSA', 'CGC', 'BGS', 'SGC', 'TAG'];
+const GRADES = [10, 9.5, 9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5, 5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1];
+// Where the card sits inside a slab photo, as fractions of the slab: below the label.
+const CARD_WINDOW = [0.08, 0.25, 0.92, 0.95];
 
 /** Read the collector number (and name) with OCR, retrying on the plain crop if straightening misled it. */
 async function readText(flat, inner) {
@@ -99,7 +105,7 @@ export function render(el) {
   const modeBtn = (m, label, disabled = false) =>
     h('button', { type: 'button', 'aria-pressed': String(m === 'one'), disabled, onclick: () => setMode(m) }, label);
   const modes = h('div', { class: 'modes', role: 'group', 'aria-label': 'Scan mode' },
-    modeBtn('one', 'One card'), modeBtn('continuous', 'Continuous'), modeBtn('slab', 'Slab', true));
+    modeBtn('one', 'One card'), modeBtn('continuous', 'Continuous'), modeBtn('slab', 'Slab'));
   const shutterRow = h('div', { class: 'shutter-row' },
     h('button', { class: 'alt', onclick: () => fileInput.click() }, 'Use a photo'),
     shutter,
@@ -125,7 +131,7 @@ export function render(el) {
   let sheet = null;
   let frozen = null;
   let cameraMsg = null; // why the camera isn't available, if it isn't
-  let mode = 'one'; // 'one' | 'continuous' (slab: Task 8)
+  let mode = 'one'; // 'one' | 'continuous' | 'slab'
 
   async function startCamera() {
     if (!navigator.mediaDevices?.getUserMedia) return noCamera('No camera here · use a photo');
@@ -143,7 +149,7 @@ export function render(el) {
       await video.play().catch(() => {});
       cameraMsg = null;
       shutter.disabled = false;
-      if (!sheet) setStatus(mode === 'continuous' ? HOLD : READY);
+      if (!sheet) setStatus(mode === 'continuous' ? HOLD : mode === 'slab' ? SLAB_READY : READY);
     } catch (e) {
       noCamera(e?.name === 'NotAllowedError' ? 'Camera blocked · allow it in Settings or use a photo' : "Couldn't start the camera · use a photo");
     }
@@ -184,7 +190,7 @@ export function render(el) {
     frozen = null;
     busy = false;
     controls.hidden = false;
-    setStatus(cameraMsg || READY);
+    setStatus(cameraMsg || (mode === 'slab' ? SLAB_READY : READY));
     if (!stream || stream.getVideoTracks().every((t) => t.readyState === 'ended')) restartCamera();
   }
 
@@ -245,6 +251,7 @@ export function render(el) {
       status.textContent = `Downloading the card reader (one time only) · ${Math.round(p * 100)}%`;
     });
 
+    if (mode === 'slab') return scanSlab(inner, offProgress, started);
     try {
       const straightened = await straighten(raw);
       const flat = straightened || inner;
@@ -341,7 +348,8 @@ export function render(el) {
     tray.hidden = !continuous;
     clearInterval(loop);
     loop = continuous ? setInterval(tick, TICK_MS) : null;
-    if (!cameraMsg) setStatus(continuous ? HOLD : READY);
+    frame.classList.toggle('slab', m === 'slab');
+    if (!cameraMsg) setStatus(continuous ? HOLD : m === 'slab' ? SLAB_READY : READY);
     renderTray();
   }
 
@@ -505,6 +513,98 @@ export function render(el) {
           h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Change ${e.name}`, onclick: async () => { await undoAdd(e.key); location.hash = `#/search?q=${encodeURIComponent(e.name)}`; } }, 'Change')))),
       h('button', { class: 'btn primary block', onclick: () => { sheet?.remove(); sheet = null; } }, 'Keep scanning'),
       h('a', { class: 'btn ghost block', href: '#/vault' }, 'Open Vault'));
+  }
+
+  // ---------- slab mode ----------
+  async function scanSlab(slab, offProgress, started) {
+    try {
+      const [x0, y0, x1, y1] = CARD_WINDOW;
+      const win = h('canvas');
+      win.width = Math.round(slab.width * (x1 - x0));
+      win.height = Math.round(slab.height * (y1 - y0));
+      win.getContext('2d').drawImage(slab, slab.width * x0, slab.height * y0, win.width, win.height, 0, 0, win.width, win.height);
+      const straightened = await straighten(win);
+      const [rec, labelText] = await Promise.all([recognize(straightened || win, win), readLabel(slab)]);
+      offProgress();
+      const label = parseSlabLabel(labelText);
+      let cands = rec.cands;
+      // The card's own number is behind plastic and often unreadable; the label prints it too.
+      if (!cands.length && label.number) cands = await findByNumber(label.number, null, label.name).catch(() => []);
+      window.__lastScan = { ms: Math.round(performance.now() - started), confidence: rec.confidence, ids: cands.map((c) => c.id), label };
+      if (!alive) return;
+      if (!cands.length) return showMiss({ name: label.name });
+      showSlab(straightened || win, cands, label);
+    } catch (e) {
+      offProgress();
+      if (!alive) return;
+      setStatus("Couldn't read it");
+      showSheet(
+        h('p', { class: 'error' }, e?.offline ? "Couldn't reach the card database." : 'Something went wrong reading the slab.'),
+        h('div', { class: 'row' }, h('button', { class: 'btn', onclick: closeSheet }, 'Try again'), h('a', { class: 'btn', href: '#/search' }, 'Search')));
+    }
+  }
+
+  function showSlab(photo, cands, label) {
+    let pick = cands[0];
+    const chipSelect = (labelText, options, value, fmt = String) => {
+      const sel = h('select', { class: 'chip-select', 'aria-label': labelText },
+        options.map((o) => h('option', { value: String(o), selected: o === value }, fmt(o))));
+      sel.addEventListener('change', update);
+      return sel;
+    };
+    const company = chipSelect('Grading company', COMPANIES, label.company || 'PSA');
+    const grade = chipSelect('Grade', GRADES, label.grade ?? 10);
+    const cert = h('input', { class: 'input', inputmode: 'numeric', placeholder: 'Cert number (optional)', value: label.cert || '', 'aria-label': 'Cert number' });
+    const variantSel = h('select', { class: 'chip-select', 'aria-label': 'Version' });
+    variantSel.addEventListener('change', update);
+    const matchImg = h('img', { alt: '' });
+    const title = h('div');
+    const addBtn = h('button', { class: 'btn primary', onclick: add });
+    const strip = cands.length > 1
+      ? h('div', { class: 'strip', role: 'group', 'aria-label': 'Other matches' },
+          cands.map((c) => h('button', { type: 'button', 'aria-pressed': String(c === pick), 'aria-label': `${c.name}, ${c.set?.name}`, onclick: (e) => {
+            pick = c;
+            strip.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+            e.currentTarget.setAttribute('aria-pressed', 'true');
+            fillVariants();
+            update();
+          } }, h('img', { src: c.thumb, alt: '' }))))
+      : null;
+
+    function fillVariants() {
+      const vs = priceVariants(pick);
+      const list = vs.length ? vs : [defaultVariant(pick)];
+      variantSel.replaceChildren(...list.map((v) => h('option', { value: v, selected: v === defaultVariant(pick) }, variantLabel(v))));
+      variantSel.hidden = list.length < 2;
+    }
+    function update() {
+      matchImg.src = pick.image || pick.thumb || '';
+      title.replaceChildren(
+        h('div', { style: { fontWeight: 800, fontSize: '20px' } }, pick.name),
+        h('div', { class: 'muted small' }, `${pick.set?.name ?? ''} · #${pick.number}${pick.set?.official ? '/' + pick.set.official : ''}`));
+      addBtn.replaceChildren(icon('plus', { size: 18 }), `Add ${company.value} ${grade.value}`);
+    }
+    async function add() {
+      const g = { company: company.value, grade: Number(grade.value) };
+      if (cert.value.trim()) g.cert = cert.value.trim();
+      await addItem(pick, variantSel.value, g);
+      toast(`Added ${g.company} ${g.grade} ${pick.name}`);
+      closeSheet();
+    }
+    fillVariants();
+    update();
+    setStatus(`${pick.name} · ${label.grade != null ? `${label.company || 'PSA'} ${label.grade}` : 'set the grade'}`, true);
+    showSheet(
+      h('div', { class: 'match' },
+        h('div', {}, toCanvas(photo, 600), h('div', { class: 'muted small', style: { textAlign: 'center', marginTop: '4px' } }, 'Your slab')),
+        h('div', {}, matchImg, h('div', { class: 'muted small', style: { textAlign: 'center', marginTop: '4px' } }, 'Best match'))),
+      title,
+      h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap' } }, company, grade, variantSel),
+      label.grade == null ? h('div', { class: 'muted small' }, "Couldn't read the grade on the label. Set it above.") : null,
+      cert,
+      strip ? h('div', {}, h('div', { class: 'muted small', style: { marginBottom: '6px' } }, 'Not it? Pick another:'), strip) : null,
+      h('div', { class: 'row' }, addBtn, h('a', { class: 'btn', href: `#/search?q=${encodeURIComponent(label.name || pick.name)}` }, 'Search instead')),
+      h('button', { class: 'btn ghost block', onclick: closeSheet }, 'Scan another'));
   }
 
   fileInput.addEventListener('change', async () => {

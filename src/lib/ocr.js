@@ -246,12 +246,36 @@ function region(src, x0, y0, x1, y1, upscale = 2) {
 
 const NUM_WHITELIST = '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
+// One Tesseract worker is shared, and each read changes its settings (page mode, allowed characters):
+// run reads one at a time so a slab's label read and its card read can't swap settings mid-job.
+let ocrQueue = Promise.resolve();
+function exclusive(fn) {
+  const run = ocrQueue.then(fn, fn);
+  ocrQueue = run.catch(() => {});
+  return run;
+}
+
+/** Full-text read of a slab's label (the top 22% of the slab). */
+export function readLabel(canvas) {
+  return exclusive(async () => {
+    const worker = await getWorker();
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK, tessedit_char_whitelist: '' });
+    const up = Math.max(1, Math.min(4, Math.round(1600 / canvas.width)));
+    const { data } = await worker.recognize(region(canvas, 0, 0, 1, 0.22, up));
+    return data.text || '';
+  });
+}
+
 /**
  * Read the collector number and name from a card image (ideally straightened, card filling the canvas).
  * @param {HTMLCanvasElement} canvas
  * @returns {Promise<{number: string|null, total: string|null, name: string|null, setCode: string|null, rawText: string}>}
  */
-export async function recognizeCard(canvas) {
+export function recognizeCard(canvas) {
+  return exclusive(() => recognizeCardNow(canvas));
+}
+
+async function recognizeCardNow(canvas) {
   const worker = await getWorker();
   const read = async (c, psm, whitelist = '') => {
     await worker.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: whitelist });
