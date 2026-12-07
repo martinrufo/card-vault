@@ -75,6 +75,17 @@ function levenshtein(a, b) {
   return dp[b.length];
 }
 
+/** Set code printed beside the number on newer cards, e.g. "PAL EN 123/193" -> "PAL". */
+export function parseSetCode(text) {
+  const m = (text || '').match(/\b([A-Z]{3})\s+EN\b/);
+  return m ? m[1] : null;
+}
+
+/** Whether an OCR'd name plausibly names this card. */
+export function nameMatches(hint, name) {
+  return !!hint && bestWordSimilarity(hint, name) >= 0.6;
+}
+
 function bestWordSimilarity(hint, name) {
   const tokens = (hint || '').toLowerCase().match(/[a-zà-ÿ]{3,}/g) || [];
   const words = (name || '').toLowerCase().match(/[a-zà-ÿ]{3,}/g) || [];
@@ -99,6 +110,7 @@ export function rankCandidates(cands, hint) {
   const score = (c) => {
     let s = 0;
     if (total && Number(c.set?.official) === Number(total)) s += 2;
+    if (hint.setCode && c.set?.code === hint.setCode) s += 3;
     if (hint.name) {
       const sim = bestWordSimilarity(hint.name, c.name);
       if (sim >= 0.6) s += 1 + sim * 0.01;

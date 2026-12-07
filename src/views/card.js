@@ -25,7 +25,7 @@ export async function render(el, params) {
   const variants = priceVariants(card);
   let variant = params.variant && (variants.includes(params.variant) || !variants.length) ? params.variant : defaultVariant(card);
   const settings = await getSettings();
-  const local = { wear: 'clean', psa10Price: null }; // used until the card is in the portfolio
+  const local = { wear: 'clean', psa10Price: null, psa9Price: null }; // used until the card is in the portfolio
 
   const priceEl = h('div', { class: 'price-big num' });
   const sourceEl = h('div', { class: 'muted small' });
@@ -56,9 +56,12 @@ export async function render(el, params) {
   function renderGrade(item, p) {
     const wear = item?.wear ?? local.wear;
     const psa10Price = item ? item.psa10Price ?? null : local.psa10Price;
+    const psa9Price = item ? item.psa9Price ?? null : local.psa9Price;
+    // Your own value stands in when TCGplayer has no price.
+    const raw = p ? p.usd : typeof item?.myValue === 'number' ? item.myValue : null;
     const measured = item?.centering?.ceiling ?? null;
     const ceiling = applyWear(measured ?? 10, wear);
-    const v = gradingVerdict({ raw: p ? p.usd : null, ceiling, psa10Price, fee: settings.fee });
+    const v = gradingVerdict({ raw, ceiling, psa10Price, psa9Price, fee: settings.fee });
 
     const save = async (patch) => {
       if (item) await updateItem(itemKey(item), patch);
@@ -70,17 +73,22 @@ export async function render(el, params) {
       [['clean', 'Clean'], ['minor', 'Minor wear'], ['visible', 'Visible wear']].map(([k, label]) =>
         h('button', { type: 'button', 'aria-pressed': String(wear === k), onclick: () => save({ wear: k }) }, label)));
 
-    const priceInput = h('input', {
-      class: 'input num', type: 'number', inputmode: 'decimal', min: '0', step: '0.01',
-      placeholder: 'e.g. 120', value: psa10Price ?? '', 'aria-label': 'PSA 10 sold price',
-    });
-    priceInput.addEventListener('change', () => {
-      const n = parseFloat(priceInput.value);
-      save({ psa10Price: Number.isFinite(n) && n >= 0 ? n : null });
-    });
+    const gradedInput = (field, value, label, placeholder) => {
+      const input = h('input', {
+        class: 'input num', type: 'number', inputmode: 'decimal', min: '0', step: '0.01',
+        placeholder, value: value ?? '', 'aria-label': label,
+      });
+      input.addEventListener('change', () => {
+        const n = parseFloat(input.value);
+        save({ [field]: Number.isFinite(n) && n >= 0 ? n : null });
+      });
+      return input;
+    };
+    const priceInput = gradedInput('psa10Price', psa10Price, 'PSA 10 sold price', 'e.g. 120');
+    const price9Input = gradedInput('psa9Price', psa9Price, 'PSA 9 sold price', 'e.g. 45');
 
     const q = encodeURIComponent(`${card.name} ${card.number}${card.set?.name ? ' ' + card.set.name : ''}`);
-    const qPsa = encodeURIComponent(`${card.name} ${card.number} PSA 10`);
+    const qPsa = encodeURIComponent(`${card.name} ${card.number} PSA`);
 
     gradePanel.replaceChildren(
       h('h2', {}, 'Worth grading?'),
@@ -89,10 +97,13 @@ export async function render(el, params) {
           ? h('span', {}, `${item.centering.front.lr.join('/')} · ${item.centering.front.tb.join('/')} → max PSA ${measured}`)
           : h('a', { href: `#/center/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(variant)}`, style: { color: 'var(--accent)' } }, 'Measure')),
       h('label', { class: 'field' }, h('span', {}, 'Condition (corners, edges, surface)'), wearSel),
-      h('label', { class: 'field' }, h('span', {}, 'PSA 10 sold price you found (optional)'), priceInput),
+      h('div', { class: 'row', style: { alignItems: 'flex-start' } },
+        h('label', { class: 'field', style: { flex: 1 } }, h('span', {}, 'PSA 10 sold price'), priceInput),
+        h('label', { class: 'field', style: { flex: 1 } }, h('span', {}, 'PSA 9 sold price'), price9Input)),
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'Optional: what you found on eBay or PriceCharting.'),
       h('div', { class: 'links' },
         h('a', { href: `https://www.pricecharting.com/search-products?q=${q}&type=prices`, target: '_blank', rel: 'noopener' }, 'PriceCharting ↗'),
-        h('a', { href: `https://www.ebay.com/sch/i.html?_nkw=${qPsa}&LH_Sold=1&LH_Complete=1`, target: '_blank', rel: 'noopener' }, 'eBay sold PSA 10 ↗')),
+        h('a', { href: `https://www.ebay.com/sch/i.html?_nkw=${qPsa}&LH_Sold=1&LH_Complete=1`, target: '_blank', rel: 'noopener' }, 'eBay sold PSA ↗')),
       h('div', {},
         h('div', { class: `verdict ${v.worth === true ? 'good' : v.worth === false ? 'bad' : ''}` },
           measured ? '' : 'Before measuring: ', v.text),
@@ -113,8 +124,8 @@ export async function render(el, params) {
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', onclick: async () => {
           const it = await addItem(card, variant);
-          if (it.qty === 1 && !it.wear && (local.wear !== 'clean' || local.psa10Price != null)) {
-            await updateItem(itemKey(it), { wear: local.wear, psa10Price: local.psa10Price });
+          if (it.qty === 1 && !it.wear && (local.wear !== 'clean' || local.psa10Price != null || local.psa9Price != null)) {
+            await updateItem(itemKey(it), { wear: local.wear, psa10Price: local.psa10Price, psa9Price: local.psa9Price });
           }
           navigator.storage?.persist?.();
           toast((await needsBackupReminder()) ? `Added · qty ${it.qty} · back up in Portfolio` : `Added · qty ${it.qty}`);

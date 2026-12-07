@@ -3,12 +3,14 @@
 // 4 outer-top, 5 inner-top, 6 inner-bottom, 7 outer-bottom.
 import { centeringRatios, psaCeiling } from './centering.js';
 
-const INNER = [1, 2, 5, 6];
 const ALL = [0, 1, 2, 3, 4, 5, 6, 7];
 
-/** Straightened photos have reliable card edges; otherwise every line is a guess. */
-export function requiredLines(side) {
-  return side?.straightened ? INNER : ALL;
+/**
+ * Every line, always. Straightening places the card edges well, but a few pixels on one edge
+ * is the difference between 55/45 and 50/50, so the user confirms them too.
+ */
+export function requiredLines() {
+  return ALL;
 }
 
 export function isReady(side) {

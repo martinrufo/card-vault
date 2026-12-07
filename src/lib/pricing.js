@@ -3,15 +3,16 @@ const PREFERRED = ['holofoil', 'normal', 'reverse-holofoil'];
 
 /**
  * USD price for one variant, from TCGplayer via TCGdex. Market price, else mid price, else null.
- * @returns {{usd: number, source: 'TCGplayer', updated: string|null} | null}
+ * @returns {{usd: number, source: 'TCGplayer', kind: 'market'|'mid', updated: string|null} | null}
  */
 export function priceFor(card, variant) {
   const tp = card?.pricing?.tcgplayer;
   const v = tp?.[variant];
   if (!v) return null;
-  const usd = v.marketPrice ?? v.midPrice ?? null;
+  const market = typeof v.marketPrice === 'number';
+  const usd = market ? v.marketPrice : v.midPrice;
   if (typeof usd !== 'number') return null;
-  return { usd, source: 'TCGplayer', updated: tp.updated || null };
+  return { usd, source: 'TCGplayer', kind: market ? 'market' : 'mid', updated: tp.updated || null };
 }
 
 /** Variants that TCGplayer prices for this card. */

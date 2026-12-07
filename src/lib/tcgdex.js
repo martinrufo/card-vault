@@ -127,10 +127,11 @@ export async function findByNumber(number, total, name = null) {
       !pocket(s.id) && (isSubset ? s.id.toLowerCase().endsWith(total.slice(0, 2).toLowerCase()) : s.cardCount?.official === totalNum)
     );
     const setDetails = await Promise.all(matching.map((s) => api(`/sets/${encodeURIComponent(s.id)}`).catch(() => null)));
-    const ids = setDetails
-      .filter(Boolean)
-      .flatMap((s) => (s.cards || []).filter((c) => forms.includes(c.localId)).map((c) => c.id));
-    if (ids.length) return details(ids);
+    const found = setDetails.filter(Boolean);
+    const codes = new Map(found.map((s) => [s.id, s.abbreviation?.official ?? null]));
+    const ids = found.flatMap((s) => (s.cards || []).filter((c) => forms.includes(c.localId)).map((c) => c.id));
+    // Keep the printed set code so the ranker can tell same-size sets apart.
+    if (ids.length) return (await details(ids)).map((c) => ({ ...c, set: { ...c.set, code: codes.get(c.set.id) ?? null } }));
   }
 
   // Fallback: number search is a substring match, so keep exact hits only.

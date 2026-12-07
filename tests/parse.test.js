@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseCollectorNumber, numberVariants, parseName, rankCandidates } from '../src/lib/parse.js';
+import { parseCollectorNumber, numberVariants, parseName, rankCandidates, parseSetCode, nameMatches } from '../src/lib/parse.js';
 
 describe('parseCollectorNumber', () => {
   it('reads a plain number', () => {
@@ -76,5 +76,34 @@ describe('rankCandidates', () => {
   it('keeps order when nothing matches', () => {
     const c = [mk('a-1', 'A', 1), mk('b-1', 'B', 2)];
     expect(rankCandidates(c, { total: null, name: null }).map((x) => x.id)).toEqual(['a-1', 'b-1']);
+  });
+});
+
+describe('parseSetCode', () => {
+  it('reads the set code printed before "EN"', () => {
+    expect(parseSetCode('PAL EN 123/193')).toBe('PAL');
+    expect(parseSetCode('G SVI EN 025/198')).toBe('SVI');
+  });
+  it('returns null when no code is printed', () => {
+    expect(parseSetCode('136/189')).toBeNull();
+    expect(parseSetCode('')).toBeNull();
+  });
+});
+
+describe('rankCandidates with a set code', () => {
+  it('prefers the set whose code was printed, over a matching total', () => {
+    const c = [
+      { id: 'sm11-1', name: 'Venusaur', set: { official: 236, code: 'UNM' } },
+      { id: 'sm12-1', name: 'Venusaur', set: { official: 236, code: 'CEC' } },
+    ];
+    expect(rankCandidates(c, { total: '236', name: 'Venusaur', setCode: 'CEC' })[0].id).toBe('sm12-1');
+  });
+});
+
+describe('nameMatches', () => {
+  it('tolerates OCR noise but rejects a different card', () => {
+    expect(nameMatches('Pikachv', 'Pikachu')).toBe(true);
+    expect(nameMatches('Furret', 'Charizard ex')).toBe(false);
+    expect(nameMatches(null, 'Pikachu')).toBe(false);
   });
 });

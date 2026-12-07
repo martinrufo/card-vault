@@ -72,7 +72,7 @@ export async function render(el, params) {
   el.append(
     h('button', { class: 'btn ghost', style: { padding: '0 4px', minHeight: '40px' }, onclick: () => history.back() }, '‹ Back'),
     h('h1', {}, 'Centering'),
-    h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Dashed lines go on the card edges, solid lines on the inner border. Drag each solid line into place (or tap it to confirm). Pinch to zoom; − + for fine moves.'),
+    h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Dashed lines go on the card edges, solid lines on the inner border. Drag each line into place, or tap it if it’s already right. Pinch to zoom; − + for fine moves.'),
     h('div', { class: 'stack' },
       segSide, stage, nudgeBar, readout,
       h('div', { class: 'row' },

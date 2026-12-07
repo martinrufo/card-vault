@@ -21,13 +21,26 @@ describe('gradingVerdict', () => {
       text: 'A 10 sells for less than raw + fee.',
     });
   });
-  it('treats an unpriced raw card as $0 for the gain', () => {
-    expect(gradingVerdict({ raw: null, ceiling: 10, psa10Price: 30, fee }).text).toBe('Could gain ~$5 if it gets a 10.');
+  it('does not treat an unpriced raw card as $0', () => {
+    expect(gradingVerdict({ raw: null, ceiling: 10, psa10Price: 30, fee })).toEqual({
+      worth: null,
+      text: 'A 10 sells for ~$30, but the raw price is unknown. Check what the raw card sells for first.',
+    });
   });
-  it('ignores the PSA 10 price when centering caps at 9', () => {
+  it('mentions the PSA 9 outcome alongside a 10', () => {
+    expect(gradingVerdict({ raw: 40, ceiling: 10, psa10Price: 200, psa9Price: 70, fee }).text).toBe('Could gain ~$135 if it gets a 10 (~$5 at a 9).');
+  });
+  it('uses the PSA 9 price when centering caps at 9', () => {
+    expect(gradingVerdict({ raw: 40, ceiling: 9, psa10Price: 200, psa9Price: 120, fee })).toEqual({
+      worth: true,
+      text: 'Centering caps this at PSA 9. Could gain ~$55 at a 9.',
+    });
+    expect(gradingVerdict({ raw: 40, ceiling: 9, psa9Price: 50, fee }).worth).toBe(false);
+  });
+  it('asks for a PSA 9 price when centering caps at 9', () => {
     expect(gradingVerdict({ raw: 40, ceiling: 9, psa10Price: 200, fee })).toEqual({
-      worth: false,
-      text: "Centering caps this at PSA 9, so the PSA 10 price doesn't apply.",
+      worth: null,
+      text: "Centering caps this at PSA 9, so the PSA 10 price doesn't apply. Add a PSA 9 price.",
     });
   });
   it('without a graded price, flags raw values below the fee', () => {
@@ -35,6 +48,9 @@ describe('gradingVerdict', () => {
       worth: false,
       text: 'Raw value is below the $25 grading fee. Check graded prices first.',
     });
+  });
+  it('says when there is no raw price at all', () => {
+    expect(gradingVerdict({ raw: null, ceiling: 10, psa10Price: null, fee }).text).toBe('No raw price for this card. Check graded and raw prices to decide.');
   });
   it('otherwise asks for graded prices', () => {
     expect(gradingVerdict({ raw: 80, ceiling: 10, psa10Price: null, fee })).toEqual({

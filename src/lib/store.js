@@ -11,7 +11,8 @@ const DAY = 24 * 3600 * 1000;
 
 /**
  * @typedef {{cardId: string, variant: string, qty: number, name: string, setName: string|null, number: string,
- *   thumb: string|null, addedAt: string, notes?: string, psa10Price?: number|null,
+ *   thumb: string|null, addedAt: string, notes?: string, psa10Price?: number|null, psa9Price?: number|null,
+ *   myValue?: number|null (your own value per copy; used only when TCGplayer has no raw price),
  *   centering?: {front: object, back?: object, wear: string, ceiling: number, thumb?: string}}} PortfolioItem
  */
 
@@ -55,6 +56,18 @@ export async function updateItem(key, patch) {
   let result = null;
   await update(key, (old) => (old ? (result = { ...old, ...patch }) : undefined), items);
   return result;
+}
+
+/** Move an entry to another version of the same card; merges into an existing entry for that version. */
+export async function changeVariant(key, variant) {
+  const old = await getItem(key);
+  if (!old || old.variant === variant) return old;
+  const newKey = itemKey({ cardId: old.cardId, variant });
+  const existing = await getItem(newKey);
+  const next = existing ? { ...existing, qty: existing.qty + old.qty } : { ...old, variant };
+  await set(newKey, next, items);
+  await del(key, items);
+  return next;
 }
 
 export async function removeItem(key) {

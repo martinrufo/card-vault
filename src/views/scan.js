@@ -1,7 +1,7 @@
 import { h } from '../ui/dom.js';
-import { captureFrame, toCanvas, straighten, recognizeCard, warmUp, loadOpenCV } from '../lib/ocr.js';
+import { captureFrame, toCanvas, straighten, recognizeCard, warmUp, loadOpenCV, sharpness, onOcrProgress, isOcrReady } from '../lib/ocr.js';
 import { findByNumber } from '../lib/tcgdex.js';
-import { rankCandidates } from '../lib/parse.js';
+import { rankCandidates, nameMatches } from '../lib/parse.js';
 import { lookScores, reorderByLook } from '../lib/imagematch.js';
 import { priceFor, defaultVariant } from '../lib/pricing.js';
 import { usd } from '../ui/dom.js';
@@ -32,18 +32,41 @@ export function render(el) {
     if (!navigator.mediaDevices?.getUserMedia) return noCamera('This browser has no camera access here.');
     try {
       const s = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } },
         audio: false,
       });
       // The user may have left Scan while the permission prompt was up: don't leave the camera on.
       if (!alive) return s.getTracks().forEach((t) => t.stop());
       stream = s;
+      // iOS ends the track when the phone locks or another app takes the camera.
+      s.getVideoTracks().forEach((t) => t.addEventListener('ended', () => { if (stream === s) restartCamera(); }));
       video.srcObject = stream;
       await video.play().catch(() => {});
     } catch (e) {
       noCamera(e?.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in your browser settings, or use a photo.' : "Couldn't start the camera.");
     }
   }
+
+  function stopCamera() {
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+  }
+
+  let restarting = false;
+  async function restartCamera() {
+    if (!alive || restarting || document.hidden) return;
+    restarting = true;
+    stopCamera();
+    await startCamera();
+    restarting = false;
+  }
+
+  const onVisibility = () => {
+    if (document.hidden) stopCamera();
+    else if (!sheet) restartCamera();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pageshow', onVisibility);
 
   function noCamera(msg) {
     hint.textContent = msg;
@@ -59,6 +82,7 @@ export function render(el) {
     busy = false;
     hint.textContent = 'Fit the card inside the frame';
     controls.hidden = false;
+    if (!stream || stream.getVideoTracks().every((t) => t.readyState === 'ended')) restartCamera();
   }
 
   function showSheet(...children) {
@@ -79,7 +103,19 @@ export function render(el) {
       raw = fromCanvas;
       inner = fromCanvas;
     } else {
-      raw = captureFrame(video, frame);
+      // Take three frames a moment apart and keep the sharpest: one is usually free of hand shake.
+      hint.textContent = 'Hold steady…';
+      let best = -1;
+      for (let i = 0; i < 3; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 120));
+        const c = captureFrame(video, frame);
+        const sc = sharpness(c);
+        if (sc > best) {
+          best = sc;
+          raw = c;
+        }
+      }
+      hint.textContent = '';
       inner = cropFraction(raw, MARGIN);
       frozen = h('canvas', { class: 'freeze' });
       const ctx = frozen.getContext('2d');
@@ -89,7 +125,19 @@ export function render(el) {
       wrap.insertBefore(frozen, frame);
     }
 
-    showSheet(h('div', { class: 'row', style: { justifyContent: 'center', gap: '12px' } }, h('div', { class: 'spinner' }), h('span', {}, 'Reading card…')));
+    const status = h('span', {}, 'Reading card…');
+    const bar = h('div', { class: 'progress', hidden: isOcrReady() }, h('div'));
+    showSheet(h('div', { class: 'row', style: { justifyContent: 'center', gap: '12px' } }, h('div', { class: 'spinner' }), status), bar);
+    const offProgress = onOcrProgress((p) => {
+      if (p >= 1) {
+        bar.hidden = true;
+        status.textContent = 'Reading card…';
+        return;
+      }
+      bar.hidden = false;
+      bar.firstChild.style.width = `${Math.round(p * 100)}%`;
+      status.textContent = `Downloading the card reader (one time only) · ${Math.round(p * 100)}%`;
+    });
 
     try {
       const straightened = await straighten(raw);
@@ -97,11 +145,22 @@ export function render(el) {
       window.__lastCapture = toCanvas(flat, 1200);
       // Centering may only auto-place the card edges if the photo really was straightened.
       window.__lastCaptureStraightened = !!straightened;
-      const read = await recognizeCard(flat);
+      let read = await recognizeCard(flat);
+      // Straightening can pick the wrong outline; if no number came out, try the plain crop too.
+      if (!read.number && straightened) {
+        const plain = await recognizeCard(inner);
+        if (plain.number) read = { ...plain, name: plain.name || read.name };
+      }
+      offProgress();
       let cands = [];
       if (read.number) {
         cands = rankCandidates(await findByNumber(read.number, read.total, null), read);
-        if (!cands.length && read.name) cands = rankCandidates(await findByNumber(read.number, null, read.name), read);
+        // A misread total can land on the wrong set: if the name doesn't fit, also look the number up by name.
+        if (read.name && !nameMatches(read.name, cands[0]?.name)) {
+          const byName = await findByNumber(read.number, null, read.name).catch(() => []);
+          const seen = new Set(cands.map((c) => c.id));
+          cands = rankCandidates([...cands, ...byName.filter((c) => !seen.has(c.id))], read);
+        }
       }
       if (!alive) return;
       if (!cands.length && read.name) {
@@ -113,8 +172,12 @@ export function render(el) {
       if (cands.length > 1) cands = reorderByLook(cands, await lookScores(flat, cands));
       showMatch(flat, cands, read);
     } catch (e) {
+      offProgress();
+      if (!alive) return;
       showSheet(
-        h('p', { class: 'error' }, e?.offline ? "Couldn't reach the card database." : 'Something went wrong reading the card.'),
+        h('p', { class: 'error' }, e?.ocrLoad
+          ? "Couldn't download the card reader. Check your connection and try again; after one download it works offline."
+          : e?.offline ? "Couldn't reach the card database." : 'Something went wrong reading the card.'),
         h('div', { class: 'row' }, h('button', { class: 'btn', onclick: closeSheet }, 'Try again'), h('a', { class: 'btn', href: '#/search' }, 'Search')));
     }
   }
@@ -180,7 +243,9 @@ export function render(el) {
 
   return () => {
     alive = false;
-    stream?.getTracks().forEach((t) => t.stop());
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pageshow', onVisibility);
+    stopCamera();
   };
 }
 

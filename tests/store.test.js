@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  listItems, addItem, updateItem, removeItem, getSettings, setSettings,
+  listItems, addItem, updateItem, removeItem, changeVariant, getSettings, setSettings,
   exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard, putCachedCard, ImportError, _clearAll,
 } from '../src/lib/store.js';
 
@@ -32,6 +32,24 @@ describe('portfolio items', () => {
     expect((await listItems())[0]).toMatchObject({ qty: 5, psa10Price: 40 });
     await removeItem('swsh3-136|normal');
     expect(await listItems()).toEqual([]);
+  });
+});
+
+describe('changeVariant', () => {
+  it('moves an entry to another version, keeping its details', async () => {
+    await addItem(card(), 'normal');
+    await updateItem('swsh3-136|normal', { notes: 'binder 2', myValue: 3 });
+    const moved = await changeVariant('swsh3-136|normal', 'reverse-holofoil');
+    expect(moved).toMatchObject({ variant: 'reverse-holofoil', qty: 1, notes: 'binder 2', myValue: 3 });
+    expect((await listItems()).map((i) => i.variant)).toEqual(['reverse-holofoil']);
+  });
+  it('merges quantities when that version is already in the portfolio', async () => {
+    await addItem(card(), 'normal');
+    await addItem(card(), 'normal');
+    await addItem(card(), 'reverse-holofoil');
+    const merged = await changeVariant('swsh3-136|normal', 'reverse-holofoil');
+    expect(merged.qty).toBe(3);
+    expect(await listItems()).toHaveLength(1);
   });
 });
 

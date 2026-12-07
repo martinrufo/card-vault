@@ -10,5 +10,5 @@ export function priceLabel(p) {
 export function priceSource(p) {
   if (!p) return 'No TCGplayer price for this version';
   const date = p.updated ? new Date(p.updated).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null;
-  return `TCGplayer market${date ? ` · ${date}` : ''}`;
+  return `Raw · TCGplayer ${p.kind === 'mid' ? 'mid (no recent sales)' : 'market'}${date ? ` · ${date}` : ''}`;
 }

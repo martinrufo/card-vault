@@ -105,6 +105,7 @@ h2 { font-size: 18px; margin: 0 0 8px; }
   background: var(--surface);
   font-size: 17px; /* >=16px avoids iOS zoom */
 }
+textarea.input { font: inherit; resize: vertical; }
 .input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 label.field { display: block; }
 label.field > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
@@ -167,8 +168,10 @@ label.field > span { display: block; font-size: 13px; color: var(--muted); margi
 .scan { position: fixed; inset: 0; background: #000; }
 .scan video, .scan canvas.freeze { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .scan .frame {
-  position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%);
-  width: min(74vw, 56dvh * 63 / 88); aspect-ratio: 63 / 88;
+  /* Sized to the space between the hint and the shutter, so the shutter never covers the number (iPhone SE). */
+  position: absolute; left: 50%; top: calc(var(--safe-t) + 52px); transform: translateX(-50%);
+  height: min(74vw * 88 / 63, 100dvh - var(--safe-t) - 52px - var(--tabs-h) - var(--safe-b) - 150px);
+  aspect-ratio: 63 / 88;
   border: 2px solid rgba(255, 255, 255, 0.9); border-radius: 4.5%;
   box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
 }
@@ -204,6 +207,8 @@ label.field > span { display: block; font-size: 13px; color: var(--muted); margi
   border: 3px solid rgba(255, 255, 255, 0.25); border-top-color: #fff;
   animation: spin 0.8s linear infinite;
 }
+.progress { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; margin-top: 12px; }
+.progress > div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Centering */
@@ -220,9 +225,11 @@ label.field > span { display: block; font-size: 13px; color: var(--muted); margi
 .total { font-size: 44px; font-weight: 750; letter-spacing: -0.03em; color: var(--accent); line-height: 1.05; }
 .list { margin-top: 8px; }
 .item {
-  display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center;
-  padding: 10px 0; border-bottom: 1px solid var(--line); text-decoration: none;
+  display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center;
+  padding: 10px 0; border-bottom: 1px solid var(--line);
 }
+.item .i-link { display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; text-decoration: none; color: inherit; min-width: 0; }
+.item .i-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .item img, .item .ph { width: 52px; aspect-ratio: 63 / 88; object-fit: cover; border-radius: 5px; background: var(--surface-2); }
 .item .i-name { font-weight: 600; line-height: 1.2; }
 .item .i-meta { font-size: 12px; color: var(--muted); }
@@ -231,9 +238,9 @@ label.field > span { display: block; font-size: 13px; color: var(--muted); margi
   display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px;
   background: var(--surface-2); color: var(--text); border: 1px solid var(--line); margin-left: 4px;
 }
-.qty { display: inline-flex; align-items: center; gap: 2px; margin-top: 4px; }
+.qty { display: inline-flex; align-items: center; gap: 4px; }
 .qty button {
-  width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2);
+  width: 44px; height: 44px; font-size: 18px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2);
   font-weight: 700; cursor: pointer;
 }
 .qty span { min-width: 22px; text-align: center; font-size: 14px; }

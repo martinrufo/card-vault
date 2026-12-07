@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import raw from './fixtures/swsh3-136.json';
 import { toCardInfo } from '../src/lib/tcgdex.js';
 import { priceFor, priceVariants, defaultVariant } from '../src/lib/pricing.js';
+import { priceSource } from '../src/ui/price.js';
 
 const card = toCardInfo(raw);
 
@@ -15,6 +16,9 @@ describe('priceFor', () => {
   it('falls back to mid price when market is missing', () => {
     const c = { ...card, pricing: { tcgplayer: { updated: 'x', holofoil: { marketPrice: null, midPrice: 1.5 } } } };
     expect(priceFor(c, 'holofoil').usd).toBe(1.5);
+    expect(priceFor(c, 'holofoil').kind).toBe('mid');
+    expect(priceSource(priceFor(c, 'holofoil'))).toMatch(/^Raw · TCGplayer mid/);
+    expect(priceSource(priceFor(card, 'normal'))).toMatch(/^Raw · TCGplayer market/);
   });
   it('returns null when there is no price', () => {
     expect(priceFor({ ...card, pricing: null }, 'normal')).toBeNull();

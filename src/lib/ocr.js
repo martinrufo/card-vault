@@ -1,7 +1,7 @@
 // In-browser card reading: crop the frame, optionally straighten the card (jscanify + OpenCV.js, MIT),
 // then OCR the name strip and number strip with Tesseract.js.
 import { createWorker, PSM } from 'tesseract.js';
-import { parseCollectorNumber, parseName } from './parse.js';
+import { parseCollectorNumber, parseName, parseSetCode } from './parse.js';
 
 const CARD_RATIO = 63 / 88;
 
@@ -25,6 +25,33 @@ export function captureFrame(video, frameEl) {
   c.height = Math.round(sh);
   c.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
   return c;
+}
+
+/** Focus score (variance of a Laplacian on a small grayscale copy). Higher is sharper. */
+export function sharpness(canvas) {
+  const w = 240;
+  const hgt = Math.max(1, Math.round((canvas.height / canvas.width) * w));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = hgt;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(canvas, 0, 0, w, hgt);
+  const d = ctx.getImageData(0, 0, w, hgt).data;
+  const g = new Float32Array(w * hgt);
+  for (let i = 0; i < g.length; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+  let sum = 0;
+  let sq = 0;
+  let n = 0;
+  for (let y = 1; y < hgt - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w];
+      sum += l;
+      sq += l * l;
+      n++;
+    }
+  }
+  return n ? sq / n - (sum / n) ** 2 : 0;
 }
 
 /** Draw an image/file into a canvas no larger than maxSide. */
@@ -117,13 +144,43 @@ export async function straighten(canvas, timeoutMs = 2500) {
 }
 
 // ---------- OCR ----------
+// The engine is served with the app (scripts/vendor-ocr.mjs), not from a CDN, and Tesseract keeps the
+// language data in IndexedDB after the first download.
+const vendor = (f) => new URL(`vendor/tesseract/${f}`, document.baseURI).href;
+const progressListeners = new Set();
+let ocrReady = false;
+
+/** Subscribe to engine download progress (0..1). Returns an unsubscribe function. */
+export function onOcrProgress(fn) {
+  progressListeners.add(fn);
+  return () => progressListeners.delete(fn);
+}
+export const isOcrReady = () => ocrReady;
+
 let workerPromise = null;
 function getWorker() {
   if (!workerPromise) {
-    workerPromise = createWorker('eng').catch((e) => {
-      workerPromise = null;
-      throw e;
-    });
+    workerPromise = createWorker('eng', 1, {
+      workerPath: vendor('worker.min.js'),
+      corePath: vendor(''),
+      langPath: vendor(''),
+      workerBlobURL: false,
+      logger: (m) => {
+        if (ocrReady || !/loading/.test(m.status || '')) return;
+        // Two downloads: the core (~4 MB) then the language data (~3 MB).
+        const p = m.status.includes('language') ? 0.5 + m.progress / 2 : m.progress / 2;
+        progressListeners.forEach((fn) => fn(Math.min(1, p)));
+      },
+    })
+      .then((w) => {
+        ocrReady = true;
+        progressListeners.forEach((fn) => fn(1));
+        return w;
+      })
+      .catch((e) => {
+        workerPromise = null;
+        throw Object.assign(new Error('OCR engine failed to load'), { ocrLoad: true, cause: e });
+      });
   }
   return workerPromise;
 }
@@ -168,7 +225,7 @@ const NUM_WHITELIST = '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 /**
  * Read the collector number and name from a card image (ideally straightened, card filling the canvas).
  * @param {HTMLCanvasElement} canvas
- * @returns {Promise<{number: string|null, total: string|null, name: string|null, rawText: string}>}
+ * @returns {Promise<{number: string|null, total: string|null, name: string|null, setCode: string|null, rawText: string}>}
  */
 export async function recognizeCard(canvas) {
   const worker = await getWorker();
@@ -195,11 +252,13 @@ export async function recognizeCard(canvas) {
     num = parseCollectorNumber(t);
     if (num) break;
   }
+  const setCode = parseSetCode(numText);
   const nameText = await read(region(canvas, 0.04, 0.02, 0.75, 0.1, Math.max(2, up - 1)), PSM.SINGLE_BLOCK);
   return {
     number: num?.number ?? null,
     total: num?.total ?? null,
     name: parseName(nameText),
+    setCode,
     rawText: `${nameText}\n---\n${numText}`,
   };
 }

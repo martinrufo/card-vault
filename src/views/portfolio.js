@@ -1,7 +1,7 @@
 import { h, toast, usd } from '../ui/dom.js';
-import { listItems, updateItem, removeItem, getSettings, setSettings, exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard } from '../lib/store.js';
+import { listItems, updateItem, removeItem, changeVariant, getSettings, setSettings, exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard } from '../lib/store.js';
 import { loadCard } from '../lib/cards.js';
-import { priceFor, variantLabel } from '../lib/pricing.js';
+import { priceFor, priceVariants, variantLabel } from '../lib/pricing.js';
 import { portfolioTotals, itemKey } from '../lib/totals.js';
 import { isStandalone, isIOS, storageProtected } from '../lib/platform.js';
 
@@ -11,7 +11,10 @@ export async function render(el) {
   let items = await listItems();
   let settings = await getSettings();
   const prices = new Map(); // itemKey -> usd|null
+  const rawPriced = new Map(); // itemKey -> whether the price is TCGplayer's (vs your own value)
   const fetchedAt = new Map(); // cardId -> ISO
+  const cardsById = new Map(); // cardId -> CardInfo, for the edit sheet's versions
+  const ownValue = (it) => (typeof it.myValue === 'number' ? it.myValue : null);
   let staleCount = 0;
   let sort = 'value';
   let filter = '';
@@ -119,23 +122,83 @@ export async function render(el) {
     const key = itemKey(it);
     const p = prices.get(key);
     const known = prices.has(key);
-    const stop = (fn) => (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      fn();
-    };
-    return h('a', { class: 'item', href: `#/card/${encodeURIComponent(it.cardId)}?variant=${encodeURIComponent(it.variant)}` },
-      it.thumb ? h('img', { src: it.thumb, alt: '', loading: 'lazy' }) : h('div', { class: 'ph' }),
-      h('div', {},
-        h('div', { class: 'i-name' }, it.name, it.centering ? h('span', { class: 'badge', title: 'Best grade the centering allows' }, `PSA ≤${it.centering.ceiling}`) : null),
-        h('div', { class: 'i-meta' }, [it.setName, `#${it.number}`, variantLabel(it.variant)].filter(Boolean).join(' · ')),
+    const mine = typeof p === 'number' && rawPriced.get(key) === false;
+    // The link and the controls are siblings, so a slightly-off tap on +/− never opens the card.
+    return h('div', { class: 'item' },
+      h('a', { class: 'i-link', href: `#/card/${encodeURIComponent(it.cardId)}?variant=${encodeURIComponent(it.variant)}` },
+        it.thumb ? h('img', { src: it.thumb, alt: '', loading: 'lazy' }) : h('div', { class: 'ph' }),
+        h('div', { style: { minWidth: 0 } },
+          h('div', { class: 'i-name' }, it.name, it.centering ? h('span', { class: 'badge', title: 'Best grade the centering allows' }, `PSA ≤${it.centering.ceiling}`) : null),
+          h('div', { class: 'i-meta' }, [it.setName, `#${it.number}`, variantLabel(it.variant)].filter(Boolean).join(' · ')),
+          it.notes ? h('div', { class: 'i-meta', style: { fontStyle: 'italic' } }, it.notes) : null),
+        h('div', { class: 'i-val num' },
+          !known ? h('span', { class: 'muted' }, '…') : typeof p === 'number' ? usd(p * it.qty) : h('span', { class: 'muted small' }, 'No price'),
+          mine ? h('div', { class: 'muted small' }, 'your value') : null,
+          typeof p === 'number' && it.qty > 1 ? h('div', { class: 'muted small' }, `${usd(p)} ea`) : null)),
+      h('div', { class: 'i-side' },
         h('div', { class: 'qty' },
-          h('button', { type: 'button', 'aria-label': `One less ${it.name}`, onclick: stop(() => changeQty(it, -1)) }, '−'),
+          h('button', { type: 'button', 'aria-label': `One less ${it.name}`, onclick: () => changeQty(it, -1) }, '−'),
           h('span', { class: 'num', 'aria-label': 'Quantity' }, it.qty),
-          h('button', { type: 'button', 'aria-label': `One more ${it.name}`, onclick: stop(() => changeQty(it, 1)) }, '+'))),
-      h('div', { class: 'i-val num' },
-        !known ? h('span', { class: 'muted' }, '…') : typeof p === 'number' ? usd(p * it.qty) : h('span', { class: 'muted small' }, 'No price'),
-        typeof p === 'number' && it.qty > 1 ? h('div', { class: 'muted small' }, `${usd(p)} ea`) : null));
+          h('button', { type: 'button', 'aria-label': `One more ${it.name}`, onclick: () => changeQty(it, 1) }, '+')),
+        h('button', { type: 'button', class: 'btn ghost', style: { minHeight: '36px', padding: '0 10px' }, 'aria-label': `Edit ${it.name}`, onclick: () => openEditor(it) }, 'Edit')));
+  }
+
+  let editor = null;
+  function closeEditor() {
+    editor?.remove();
+    editor = null;
+  }
+
+  function openEditor(it) {
+    closeEditor();
+    const key = itemKey(it);
+    const card = cardsById.get(it.cardId);
+    const versions = [...new Set([it.variant, ...(card ? priceVariants(card) : [])])];
+    const notes = h('textarea', { class: 'input', rows: 2, placeholder: 'e.g. binder 2, slabbed PSA 9', 'aria-label': 'Notes' });
+    notes.value = it.notes || '';
+    const version = h('select', { class: 'input', 'aria-label': 'Version' },
+      versions.map((v) => h('option', { value: v, selected: v === it.variant }, variantLabel(v))));
+    const raw = card ? priceFor(card, it.variant) : null;
+    const value = h('input', { class: 'input num', type: 'number', inputmode: 'decimal', min: '0', step: '0.01', placeholder: 'per copy', value: it.myValue ?? '', 'aria-label': 'Your value per copy' });
+
+    const save = async () => {
+      const n = parseFloat(value.value);
+      await updateItem(key, { notes: notes.value.trim() || undefined, myValue: Number.isFinite(n) && n >= 0 ? n : null });
+      if (version.value !== it.variant) await changeVariant(key, version.value);
+      closeEditor();
+      items = await listItems();
+      prices.clear();
+      rawPriced.clear();
+      for (const c of cardsById.values()) applyCard(c, false);
+      for (const x of items) if (!prices.has(itemKey(x)) && !cardsById.has(x.cardId)) prices.set(itemKey(x), ownValue(x));
+      refreshAll();
+      toast('Saved');
+    };
+    const remove = async () => {
+      if (!confirm(`Remove all ${it.qty} of ${it.name} (${variantLabel(it.variant)}) from your portfolio?`)) return;
+      await removeItem(key);
+      closeEditor();
+      items = await listItems();
+      refreshAll();
+      toast('Removed');
+    };
+
+    editor = h('div', { class: 'sheet stack', role: 'dialog', 'aria-label': `Edit ${it.name}` },
+      h('h2', { style: { margin: 0 } }, it.name),
+      h('div', { class: 'muted small' }, [it.setName, `#${it.number}`].filter(Boolean).join(' · ')),
+      h('label', { class: 'field' }, h('span', {}, 'Version'), version),
+      h('label', { class: 'field' }, h('span', {}, 'Notes'), notes),
+      h('label', { class: 'field' },
+        h('span', {}, 'Your value per copy (optional)'), value,
+        h('span', { class: 'muted small' }, raw
+          ? `Used only if TCGplayer has no raw price. Raw price now: ${usd(raw.usd)}.`
+          : 'TCGplayer has no raw price for this version, so this goes in your total.')),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', onclick: save }, 'Save'),
+        h('button', { class: 'btn', onclick: closeEditor }, 'Cancel')),
+      h('button', { class: 'btn ghost block', style: { color: 'var(--danger, #e5484d)' }, onclick: remove }, 'Remove from portfolio'));
+    document.body.append(editor);
+    version.focus();
   }
 
   async function changeQty(it, d) {
@@ -160,10 +223,13 @@ export async function render(el) {
 
   function applyCard(card, stale) {
     fetchedAt.set(card.id, card.fetchedAt);
+    cardsById.set(card.id, card);
     if (stale) staleCount++;
     for (const it of items.filter((x) => x.cardId === card.id)) {
       const p = priceFor(card, it.variant);
-      prices.set(itemKey(it), p ? p.usd : null);
+      // Raw TCGplayer price first; your own value only fills a gap.
+      prices.set(itemKey(it), p ? p.usd : ownValue(it));
+      rawPriced.set(itemKey(it), !!p);
     }
   }
 
@@ -185,7 +251,7 @@ export async function render(el) {
           const { card, stale } = await loadCard(id);
           applyCard(card, stale);
         } catch {
-          for (const it of items.filter((x) => x.cardId === id)) prices.set(itemKey(it), null);
+          for (const it of items.filter((x) => x.cardId === id)) prices.set(itemKey(it), ownValue(it));
         }
         if (alive && performance.now() - lastPaint > 250) {
           lastPaint = performance.now();
@@ -251,5 +317,6 @@ export async function render(el) {
   loadPrices();
   return () => {
     alive = false;
+    closeEditor();
   };
 }

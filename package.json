@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "vendor": "node scripts/vendor-ocr.mjs",
+    "predev": "node scripts/vendor-ocr.mjs",
+    "prebuild": "node scripts/vendor-ocr.mjs",
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview",
@@ -15,6 +18,7 @@
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "fake-indexeddb": "^6.2.9",
     "jsdom": "^29.1.1",
     "vite": "^8.4.1",
