@@ -94,6 +94,7 @@ export function cardCrop(src, fraction) {
 // The OpenCV.js module object is "thenable": resolving a promise with it, or awaiting it, loops forever.
 // So this promise resolves with `true` and callers read window.cv.
 let cvPromise = null;
+const CV_START_TIMEOUT_MS = 15000;
 export function loadOpenCV() {
   if (cvPromise) return cvPromise;
   cvPromise = new Promise((resolve, reject) => {
@@ -106,10 +107,16 @@ export function loadOpenCV() {
       reject(new Error('OpenCV failed to load'));
     };
     s.onload = () => {
+      const started = Date.now();
       const poll = setInterval(() => {
         if (window.cv?.Mat) {
           clearInterval(poll);
           resolve(true);
+        } else if (Date.now() - started >= CV_START_TIMEOUT_MS) {
+          // The script loaded but never initialized; stop polling and allow a later retry.
+          clearInterval(poll);
+          cvPromise = null;
+          reject(new Error('OpenCV failed to start'));
         }
       }, 100);
     };
