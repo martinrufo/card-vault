@@ -25,6 +25,17 @@ test('loadSealed returns null on 404', async () => {
   expect(await loadSealed('/', async () => new Response('', { status: 404 }))).toBeNull();
 });
 
+test('loadSealed memoizes a 404 until reset', async () => {
+  let calls = 0;
+  const f = async () => { calls++; return new Response('', { status: 404 }); };
+  expect(await loadSealed('/', f)).toBeNull();
+  expect(await loadSealed('/', f)).toBeNull();
+  expect(calls).toBe(1);
+  _reset();
+  expect(await loadSealed('/', f)).toBeNull();
+  expect(calls).toBe(2);
+});
+
 test('loadSealed marks network failure offline and retries next time', async () => {
   await expect(loadSealed('/', async () => { throw new TypeError('fail'); })).rejects.toMatchObject({ offline: true });
   expect(await loadSealed('/', async () => Response.json(catalog))).toEqual(catalog);
@@ -42,6 +53,17 @@ test('loadHistory fetches the product shard once', async () => {
 test('loadHistory returns null when missing or offline', async () => {
   expect(await loadHistory(1, '/', async () => new Response('', { status: 404 }))).toBeNull();
   expect(await loadHistory(2, '/', async () => { throw new TypeError('x'); })).toBeNull();
+});
+
+test('loadHistory memoizes a missing shard until reset', async () => {
+  let calls = 0;
+  const f = async () => { calls++; return new Response('', { status: 404 }); };
+  expect(await loadHistory(1, '/', f)).toBeNull();
+  expect(await loadHistory(257, '/', f)).toBeNull(); // also shard 01
+  expect(calls).toBe(1);
+  _reset();
+  expect(await loadHistory(1, '/', f)).toBeNull();
+  expect(calls).toBe(2);
 });
 
 test('no productId gives empty series', () => {

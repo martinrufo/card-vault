@@ -3,26 +3,32 @@ import { shardOf, seriesKey } from './history.js';
 
 const DEFAULT_BASE = import.meta.env?.BASE_URL ?? '/';
 let sealedMemo = null;
+let sealedTried = false; // a 404 is a real answer, not a transient failure: remember it
 const shardMemo = new Map();
 
 /** Test-only: forget loaded files. */
 export function _reset() {
   sealedMemo = null;
+  sealedTried = false;
   shardMemo.clear();
 }
 
 /** The sealed catalog {updated, items}, or null when the site has none yet. Throws {offline: true} offline. */
 export async function loadSealed(base = DEFAULT_BASE, fetchFn = fetch) {
-  if (sealedMemo) return sealedMemo;
+  if (sealedTried) return sealedMemo;
   let res;
   try {
     res = await fetchFn(`${base}data/sealed.json`);
   } catch {
     throw Object.assign(new Error('Offline'), { offline: true });
   }
-  if (res.status === 404) return null;
+  if (res.status === 404) {
+    sealedTried = true;
+    return null;
+  }
   if (!res.ok) throw new Error(`Sealed catalog: ${res.status}`);
   sealedMemo = await res.json();
+  sealedTried = true;
   return sealedMemo;
 }
 
@@ -53,6 +59,10 @@ export async function loadHistory(productId, base = DEFAULT_BASE, fetchFn = fetc
   if (shardMemo.has(shard)) return shardMemo.get(shard);
   try {
     const res = await fetchFn(`${base}data/prices/${shard}.json`);
+    if (res.status === 404) {
+      shardMemo.set(shard, null); // the shard is really absent; search/chart retries shouldn't re-fetch it
+      return null;
+    }
     if (!res.ok) return null;
     const hist = await res.json();
     shardMemo.set(shard, hist);
