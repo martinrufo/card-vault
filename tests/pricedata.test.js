@@ -1,0 +1,50 @@
+import { test, expect, beforeEach } from 'vitest';
+import { loadSealed, searchSealed, sealedById, loadHistory, seriesFor, _reset } from '../src/lib/pricedata.js';
+
+const catalog = { updated: '2026-12-07', items: [
+  { id: 1, name: '151 Booster Bundle', set: 'SV: Scarlet & Violet 151', cents: 16109 },
+  { id: 2, name: '151 Elite Trainer Box', set: 'SV: Scarlet & Violet 151', cents: 9000 },
+  { id: 3, name: 'Booster Bundle', set: 'SV: Paldean Fates', cents: 5000 },
+] };
+
+beforeEach(() => _reset());
+
+test('searchSealed needs every word', () => {
+  expect(searchSealed(catalog, 'booster bundle').map((i) => i.id)).toEqual([3, 1]);
+  expect(searchSealed(catalog, '151 bundle').map((i) => i.id)).toEqual([1]);
+  expect(searchSealed(catalog, '   ')).toEqual([]);
+});
+
+test('sealedById finds by product id', () => {
+  expect(sealedById(catalog, 2).name).toBe('151 Elite Trainer Box');
+  expect(sealedById(catalog, 99)).toBeNull();
+  expect(sealedById(null, 1)).toBeNull();
+});
+
+test('loadSealed returns null on 404', async () => {
+  expect(await loadSealed('/', async () => new Response('', { status: 404 }))).toBeNull();
+});
+
+test('loadSealed marks network failure offline and retries next time', async () => {
+  await expect(loadSealed('/', async () => { throw new TypeError('fail'); })).rejects.toMatchObject({ offline: true });
+  expect(await loadSealed('/', async () => Response.json(catalog))).toEqual(catalog);
+});
+
+test('loadHistory fetches the product shard once', async () => {
+  const urls = [];
+  const f = async (u) => { urls.push(u); return Response.json({ v: 1, dates: ['2026-12-07'], series: { '502558:holofoil': [818] } }); };
+  const h = await loadHistory(502558, '/base/', f);
+  await loadHistory(502814, '/base/', f); // same shard 1e
+  expect(urls).toEqual(['/base/data/prices/1e.json']);
+  expect(seriesFor(h, 502558, 'holofoil')).toEqual({ dates: ['2026-12-07'], cents: [818] });
+});
+
+test('loadHistory returns null when missing or offline', async () => {
+  expect(await loadHistory(1, '/', async () => new Response('', { status: 404 }))).toBeNull();
+  expect(await loadHistory(2, '/', async () => { throw new TypeError('x'); })).toBeNull();
+});
+
+test('no productId gives empty series', () => {
+  expect(seriesFor({ v: 1, dates: ['2026-12-07'], series: {} }, undefined, 'normal')).toEqual({ dates: [], cents: [] });
+  expect(seriesFor(null, 5, 'normal')).toEqual({ dates: [], cents: [] });
+});

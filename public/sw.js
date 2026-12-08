@@ -64,8 +64,8 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  // The card index changes weekly: answer from the cache at once and refresh it in the background.
-  if (/\/data\/card-index\.(json|bin)$/.test(url.pathname)) {
+  // The card index and price files change weekly or daily: answer from the cache at once and refresh it in the background.
+  if (/\/data\/(card-index\.(json|bin)|sealed\.json|prices\/[\w-]+\.json)$/.test(url.pathname)) {
     e.respondWith(
       caches.open(CACHE).then(async (c) => {
         const hit = await c.match(e.request);
