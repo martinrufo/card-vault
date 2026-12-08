@@ -34,7 +34,7 @@ export function gradedEntryPrice(item, pi) {
  * PokeInvest results for the graded entries, keyed by itemKey. Fresh cache entries cost nothing;
  * stale or missing ones are refreshed oldest first, at most `max` per call (and getPiPrices stops itself near the cap).
  */
-export async function refreshGraded(items, { cardFor, now = new Date(), max = 10, piMatch = {}, getPi = getPiPrices, cachedAt = piCachedAt } = {}) {
+export async function refreshGraded(items, { cardFor, now = new Date(), max = 10, piMatch = {}, getPi = getPiPrices, cachedAt = piCachedAt, concurrency = 4 } = {}) {
   const out = new Map();
   const jobs = [];
   for (const it of items) {
@@ -46,8 +46,15 @@ export async function refreshGraded(items, { cardFor, now = new Date(), max = 10
     jobs.push({ it, ref, age, fresh: age < TTL_DAYS * 24 * 3600 * 1000 });
   }
   const stale = jobs.filter((j) => !j.fresh).sort((a, b) => b.age - a.age).slice(0, max);
-  for (const j of [...jobs.filter((x) => x.fresh), ...stale]) {
-    out.set(itemKey(j.it), await getPi(j.ref, { auto: true, now }));
-  }
+  const queue = [...jobs.filter((x) => x.fresh), ...stale];
+  // A small pool keeps a slow connection from serialising ten round trips.
+  let i = 0;
+  const worker = async () => {
+    while (i < queue.length) {
+      const j = queue[i++];
+      out.set(itemKey(j.it), await getPi(j.ref, { auto: true, now }));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker));
   return out;
 }

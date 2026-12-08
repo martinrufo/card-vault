@@ -56,3 +56,22 @@ test('refreshGraded skips raw entries and caps network calls', async () => {
   expect(getPi.mock.calls.every((c) => c[1].auto === true)).toBe(true);
   expect(out.get('c11|holofoil|PSA-10')).toEqual(pi);
 });
+
+test('refreshGraded refreshes stale entries through a small pool', async () => {
+  const graded = Array.from({ length: 10 }, (_, i) => ({ cardId: `c${i}`, variant: 'holofoil', qty: 1, grade: { company: 'PSA', grade: 10 } }));
+  const cardFor = (id) => ({ id, pricing: { tcgplayer: { holofoil: { productId: Number(id.slice(1)) + 1000 } } } });
+  let inFlight = 0;
+  let peak = 0;
+  const getPi = vi.fn(async () => {
+    inFlight++;
+    peak = Math.max(peak, inFlight);
+    await new Promise((r) => setTimeout(r, 5));
+    inFlight--;
+    return pi;
+  });
+  const cachedAt = vi.fn(async () => '2026-11-01T00:00:00Z');
+  const out = await refreshGraded(graded, { cardFor, now: new Date('2026-12-07T00:00:00Z'), getPi, cachedAt });
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(4);
+  expect(out.size).toBe(10);
+});
