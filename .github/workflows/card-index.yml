@@ -5,7 +5,7 @@ on:
     - cron: '17 4 * * 1' # Mondays 04:17 UTC
   workflow_dispatch:
 concurrency:
-  group: card-index
+  group: data-branch # shared with the Prices workflow
   cancel-in-progress: false
 jobs:
   build-index:
@@ -42,5 +42,8 @@ jobs:
              && [ "$(git show HEAD:card-index.json | python3 -c 'import sys,json;print(json.load(sys.stdin)["ids"])')" = "$(python3 -c 'import json;print(json.load(open("card-index.json"))["ids"])')" ]; then
             echo "Index unchanged"; exit 0
           fi
-          git commit -qm "Card index $(date -u +%F)"
-          git push origin data
+          # One commit replacing the branch, so daily price files don't pile up in git.
+          git checkout -q --orphan next
+          git add -A
+          git commit -qm "Data $(date -u +%F)"
+          git push -f origin next:data

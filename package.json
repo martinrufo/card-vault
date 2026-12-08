@@ -11,7 +11,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "index": "node scripts/build-card-index.mjs --out public/data"
+    "index": "node scripts/build-card-index.mjs --out public/data",
+    "prices": "node scripts/build-prices.mjs --out public/data"
   },
   "dependencies": {
     "idb-keyval": "^6.3.0",

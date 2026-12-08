@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_run:
-    workflows: ['Card index']
+    workflows: ['Card index', 'Prices']
     types: [completed]
 permissions:
   contents: read
@@ -25,12 +25,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - name: Add the card index from the data branch
+      - name: Add the data branch (card index, sealed catalog, price history)
         run: |
           if git fetch --depth 1 origin data 2>/dev/null; then
+            git worktree add ../data FETCH_HEAD
             mkdir -p dist/data
-            git show FETCH_HEAD:card-index.json > dist/data/card-index.json
-            git show FETCH_HEAD:card-index.bin > dist/data/card-index.bin
+            cp -R ../data/. dist/data/
+            rm -rf dist/data/.git
           else
             echo "No data branch yet; deploying without a card index"
           fi
