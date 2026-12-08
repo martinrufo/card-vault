@@ -88,12 +88,17 @@ export async function render(el, params) {
       inp.value = '';
       if (!f) return;
       empty.textContent = 'Finding the card…';
-      const img = await loadImage(f);
-      const raw = toCanvas(img, 1600);
-      const flat = await straighten(raw);
-      sides[side] = await prepare(flat || raw, !!flat);
-      if (!flat) toast("Couldn't find the card edges. Place the lines by hand.");
-      fit();
+      try {
+        const img = await loadImage(f);
+        const raw = toCanvas(img, 1600);
+        const flat = await straighten(raw);
+        sides[side] = await prepare(flat || raw, !!flat);
+        if (!flat) toast("Couldn't find the card edges. Place the lines by hand.");
+        fit();
+      } catch {
+        // An undecodable photo must not leave the stage stuck on "Finding the card…".
+        toast("Couldn't open that photo. Try another.");
+      }
       draw();
     });
   }
