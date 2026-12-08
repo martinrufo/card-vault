@@ -72,6 +72,12 @@ test('an owner entry wins over PokeInvest', async () => {
   expect(chip(el, 'PSA 10').textContent).toContain('Your entry');
 });
 
+test('an unmeasured card asks for centering before showing grading gains', async () => {
+  const el = await mount(CARD, vi.fn(async () => ({ status: 'ok', data: PI })));
+  expect(el.textContent).toContain('Before measuring: Measure centering first');
+  expect(el.textContent).not.toContain('Could gain');
+});
+
 test('a bad key or the monthly limit shows one line', async () => {
   let el = await mount(CARD, vi.fn(async () => ({ status: 'badkey' })));
   expect(el.textContent).toContain('PokeInvest key not accepted.');

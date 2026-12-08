@@ -177,7 +177,7 @@ export async function render(el, params, deps = {}) {
     // Your own value stands in when TCGplayer has no price.
     const raw = p ? p.usd : typeof item?.myValue === 'number' ? item.myValue : null;
     const measured = item?.centering?.ceiling ?? null;
-    const ceiling = applyWear(measured ?? 10, wear);
+    const ceiling = measured == null ? null : applyWear(measured, wear);
     const g = graded(item);
     const v = gradingVerdict({ raw, ceiling, psa10Price: g.psa10.usd, psa9Price: g.psa9.usd, fee: settings.fee });
     chipsEl.replaceChildren(

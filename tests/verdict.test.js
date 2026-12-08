@@ -3,6 +3,12 @@ import { gradingVerdict } from '../src/lib/verdict.js';
 
 describe('gradingVerdict', () => {
   const fee = 25;
+  it('asks for a centering measurement instead of assuming a 10', () => {
+    expect(gradingVerdict({ raw: 100, ceiling: null, psa10Price: 500, fee })).toEqual({
+      worth: null,
+      text: 'Measure centering first to see whether grading pays.',
+    });
+  });
   it('says no when centering caps below 9', () => {
     expect(gradingVerdict({ raw: 400, ceiling: 8, psa10Price: 2000, fee })).toEqual({
       worth: false,

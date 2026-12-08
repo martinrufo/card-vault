@@ -14,6 +14,10 @@ export function gradingVerdict({ raw, ceiling, psa10Price = null, psa9Price = nu
     text: `A ${grade} sells for ~${money(price)}, but the raw price is unknown. Check what the raw card sells for first.`,
   });
 
+  if (ceiling == null) {
+    return { worth: null, text: 'Measure centering first to see whether grading pays.' };
+  }
+
   if (ceiling < 9) {
     return { worth: false, text: `Centering caps this at PSA ${ceiling}. Probably not worth grading.` };
   }
