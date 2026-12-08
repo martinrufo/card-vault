@@ -17,7 +17,12 @@ if (import.meta.env.DEV) VIEWS.dev = ['page'];
 export function route(hash) {
   const raw = (hash || '').replace(/^#\/?/, '');
   const [path, query = ''] = raw.split('?');
-  const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+  let parts;
+  try {
+    parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return { view: 'scan', params: {} };
+  }
   // "Portfolio" was renamed "Vault"; old links and bookmarks keep working.
   const view = parts[0] === 'portfolio' ? 'vault' : parts[0];
   if (!view || !(view in VIEWS)) return { view: 'scan', params: {} };

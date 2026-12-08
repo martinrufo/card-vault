@@ -26,6 +26,9 @@ describe('route', () => {
   it('unknown routes fall back to scan', () => {
     expect(route('#/nope')).toEqual({ view: 'scan', params: {} });
   });
+  it('falls back to scan on a malformed percent escape', () => {
+    expect(route('#/card/%E0%A4%A')).toEqual({ view: 'scan', params: {} });
+  });
 });
 
 describe('sealed route', () => {
