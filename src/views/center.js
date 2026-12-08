@@ -6,7 +6,7 @@ import { straighten, toCanvas } from '../lib/ocr.js';
 import { loadCard } from '../lib/cards.js';
 import { defaultVariant } from '../lib/pricing.js';
 import { getItem } from '../lib/store.js';
-import { saveCenteringMeasurement } from '../lib/centersave.js';
+import { saveCenteringMeasurement, checkCenteringMeasurement } from '../lib/centersave.js';
 import { itemKey } from '../lib/totals.js';
 import { loadImage } from './scan.js';
 
@@ -69,6 +69,8 @@ export async function render(el, params) {
     h('button', { class: 'btn', 'aria-label': 'Next line', onclick: () => { selected = (selected + 1) % 8; draw(); } }, '›'));
   nudgeBar.querySelectorAll('.btn').forEach((b) => Object.assign(b.style, { flex: '0 0 48px', padding: 0 }));
 
+  // A card you're only considering gets its verdict without joining the Vault.
+  const checkBtn = h('button', { class: 'btn primary block', hidden: true, onclick: check }, 'Show grading verdict');
   const saveBtn = h('button', { class: 'btn primary block', onclick: save }, 'Save');
   el.append(
     h('button', { class: 'btn ghost', style: { padding: '0 4px', minHeight: '40px' }, onclick: () => history.back() }, '‹ Back'),
@@ -79,7 +81,7 @@ export async function render(el, params) {
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: () => fileInput.click() }, 'New photo'),
         h('button', { class: 'btn', onclick: () => libInput.click() }, 'From library')),
-      saveBtn),
+      checkBtn, saveBtn),
     fileInput, libInput);
 
   for (const inp of [fileInput, libInput]) {
@@ -178,6 +180,8 @@ export async function render(el, params) {
         ? cell(`${done}/${need.length}`, 'Lines checked')
         : cell(m ? `PSA ${m.ceiling}` : '–', m?.back ? 'Max (front+back)' : 'Max grade'));
     saveBtn.disabled = !m;
+    checkBtn.hidden = owned || !m;
+    saveBtn.classList.toggle('primary', checkBtn.hidden);
     const frontNeed = requiredLines().length;
     saveBtn.textContent = !m ? `Check all ${frontNeed} lines on the front to save` : owned ? 'Save to this card' : 'Add to Vault & save';
   }
@@ -277,21 +281,37 @@ export async function render(el, params) {
   });
 
   // ---------- save ----------
+  const centeringOf = (m) => ({ ...m, thumb: thumbOf(sides.front.canvas), measuredAt: new Date().toISOString() });
+
+  // Go back to the card page rather than pushing a new entry, so Back afterwards doesn't reopen centering.
+  function backToCard({ cardId, variant }) {
+    const cardHash = `#/card/${encodeURIComponent(cardId)}`;
+    if ((window.__prevHash || '').startsWith(cardHash)) history.back();
+    else location.replace(`${cardHash}?variant=${encodeURIComponent(variant)}`);
+  }
+
+  async function check() {
+    const m = measurement(sides);
+    if (!m) return;
+    checkBtn.disabled = true;
+    try {
+      const result = await checkCenteringMeasurement({ cardId: params.id, variant: params.variant, centering: centeringOf(m) });
+      toast('Not saved · just checking');
+      backToCard(result);
+    } catch (e) {
+      checkBtn.disabled = false;
+      toast(e?.offline ? "Couldn't reach the card database" : "Couldn't show the verdict");
+    }
+  }
+
   async function save() {
     const m = measurement(sides);
     if (!m) return;
     saveBtn.disabled = true;
     try {
-      const result = await saveCenteringMeasurement({
-        cardId: params.id,
-        variant: params.variant,
-        centering: { ...m, thumb: thumbOf(sides.front.canvas), measuredAt: new Date().toISOString() },
-      });
+      const result = await saveCenteringMeasurement({ cardId: params.id, variant: params.variant, centering: centeringOf(m) });
       toast(result.added ? 'Added to Vault · centering saved' : 'Centering saved');
-      // Go back to the card page rather than pushing a new entry, so Back afterwards doesn't reopen centering.
-      const cardHash = `#/card/${encodeURIComponent(result.cardId)}`;
-      if ((window.__prevHash || '').startsWith(cardHash)) history.back();
-      else location.replace(`${cardHash}?variant=${encodeURIComponent(result.variant)}`);
+      backToCard(result);
     } catch (e) {
       saveBtn.disabled = false;
       toast(e?.offline ? "Couldn't reach the card database" : "Couldn't save");
