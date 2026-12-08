@@ -16,6 +16,7 @@ import { createSession } from '../lib/scansession.js';
 import { addItem, getItem, adjustQty, removeItem, getCachedCard } from '../lib/store.js';
 import { itemKey } from '../lib/totals.js';
 import { parseSlabLabel } from '../lib/slab.js';
+import { createSlabEntry } from '../ui/slabentry.js';
 
 const MARGIN = 0.06 / 1.12; // captureFrame adds 6% around the frame on each side
 // When the card outline wasn't found, the card is somewhere in the middle at an unknown size:
@@ -27,8 +28,6 @@ const HOLD = 'Hold a card in the frame';
 const TICK_MS = 150;
 const UNDO_MS = 4000;
 const SLAB_READY = 'Fit the slab in the frame';
-const COMPANIES = ['PSA', 'CGC', 'BGS', 'SGC', 'TAG'];
-const GRADES = [10, 9.5, 9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5, 5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1];
 // Where the card sits inside a slab photo, as fractions of the slab: below the label.
 const CARD_WINDOW = [0.08, 0.25, 0.92, 0.95];
 
@@ -568,20 +567,12 @@ export function render(el) {
 
   function showSlab(photo, cands, label, confidence) {
     let pick = cands[0];
-    const chipSelect = (labelText, options, value, fmt = String) => {
-      const sel = h('select', { class: 'chip-select', 'aria-label': labelText },
-        options.map((o) => h('option', { value: String(o), selected: o === value }, fmt(o))));
-      sel.addEventListener('change', update);
-      return sel;
-    };
-    const company = chipSelect('Grading company', COMPANIES, label.company || 'PSA');
-    const grade = chipSelect('Grade', GRADES, label.grade ?? 10);
     const cert = h('input', { class: 'input', inputmode: 'numeric', placeholder: 'Cert number (optional)', value: label.cert || '', 'aria-label': 'Cert number' });
     const variantSel = h('select', { class: 'chip-select', 'aria-label': 'Version' });
     variantSel.addEventListener('change', update);
     const matchImg = h('img', { alt: '' });
     const title = h('div');
-    const addBtn = h('button', { class: 'btn primary', onclick: add });
+    const { company, grade, addBtn } = createSlabEntry(label, { onChange: update, onAdd: add });
     const strip = cands.length > 1
       ? h('div', { class: 'strip', role: 'group', 'aria-label': 'Other matches' },
           cands.map((c) => h('button', { type: 'button', 'aria-pressed': String(c === pick), 'aria-label': `${c.name}, ${c.set?.name}`, onclick: (e) => {
@@ -604,10 +595,9 @@ export function render(el) {
       title.replaceChildren(
         h('div', { style: { fontWeight: 800, fontSize: '20px' } }, pick.name),
         h('div', { class: 'muted small' }, `${pick.set?.name ?? ''} · #${pick.number}${pick.set?.official ? '/' + pick.set.official : ''}`));
-      addBtn.replaceChildren(icon('plus', { size: 18 }), `Add ${company.value} ${grade.value}`);
     }
-    async function add() {
-      const g = { company: company.value, grade: Number(grade.value) };
+    async function add(selection) {
+      const g = { company: selection.company, grade: selection.grade };
       if (cert.value.trim()) g.cert = cert.value.trim();
       await addItem(pick, variantSel.value, g);
       toast(`Added ${g.company} ${g.grade} ${pick.name}`);
