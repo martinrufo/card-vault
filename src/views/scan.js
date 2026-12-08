@@ -103,7 +103,7 @@ export function render(el) {
   const frame = h('div', { class: 'frame', 'aria-hidden': 'true' },
     ...['tl', 'tr', 'bl', 'br'].map((k) => h('span', { class: `corner ${k}` })));
   const pill = h('div', { class: 'pill status', role: 'status' }, READY);
-  const shutter = h('button', { class: 'shutter', 'aria-label': 'Scan card', onclick: () => capture() });
+  const shutter = h('button', { class: 'shutter', 'aria-label': 'Scan card', disabled: true, onclick: () => capture() });
   const fileInput = h('input', { type: 'file', accept: 'image/*', hidden: true });
   const modeBtn = (m, label, disabled = false) =>
     h('button', { type: 'button', 'aria-pressed': String(m === 'one'), disabled, onclick: () => setMode(m) }, label);
