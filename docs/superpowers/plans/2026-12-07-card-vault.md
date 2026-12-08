@@ -19,7 +19,7 @@
 - No paid APIs, no accounts, no backend.
 - Store measurements + small thumbnail (≤200px wide JPEG) only, never full photos.
 - Must work in iOS Safari in a normal tab (camera via `getUserMedia`, `playsinline`, `facingMode: "environment"`); also Android Chrome.
-- Backup reminder: after a portfolio change, if last export > 14 days ago (or never, with ≥1 card), show a banner. Call `navigator.storage.persist()` on first add.
+- Backup reminder: after a portfolio change, if last export > 7 days ago (or never, with ≥1 card), show a banner. Safari can evict site data after 7 days of non-use. Call `navigator.storage.persist()` on first add.
 - Grading fee setting default **$25**.
 - Sized for ~100 cards (up to a few hundred): refresh prices on portfolio open, max 5 concurrent requests, cache per card for the calendar day.
 - PSA front centering ceilings (worst axis, larger side %): ≤55→10, ≤60→9, ≤65→8, ≤70→7, ≤80→6, ≤85→5, ≤90→3, else 2. Back: ≤75→10, ≤90→9, else 1 (PSA asks for 90/10 or better on the back at every grade from 2 up). Ceiling = min(front, back if measured).
@@ -128,7 +128,7 @@
   - `getSettings() -> {fee: 25, lastExportAt: string|null}`; `setSettings(patch)`.
   - `exportJSON() -> string` — `{app:'card-vault', version:1, exportedAt, items, settings}`; sets `lastExportAt`.
   - `importJSON(text) -> Promise<{imported: number}>` — throws `ImportError` (and changes nothing) if not valid JSON, `app !== 'card-vault'`, or `version !== 1`; replaces items on success.
-  - `needsBackupReminder(now = new Date()) -> boolean` — items ≥1 and (`lastExportAt` null or >14 days).
+  - `needsBackupReminder(now = new Date()) -> boolean` — items ≥1 and (`lastExportAt` null or >7 days).
   - Price cache: `getCachedCard(id)`, `putCachedCard(card)` — valid while `fetchedAt` is same local calendar day.
 
 - [ ] **Step 1: Failing tests:** add same card+variant twice → one item qty 2; different variant → two items; export→import round-trip restores items; `importJSON('{"app":"other"}')` throws and existing items unchanged; `importJSON('not json')` throws; `needsBackupReminder` true with 1 item and no export, false right after export, true 15 days later; cached card from yesterday → `getCachedCard` returns null.

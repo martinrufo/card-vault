@@ -90,7 +90,7 @@ On the card detail after centering:
 
 ## Calls made without the owner (check these)
 - Owner has **~100 cards** today, scanned one at a time. Sized for up to a few hundred: refresh all prices on open, throttled (~5 concurrent requests), cached for the day; plain list, no virtualization. Revisit if the collection reaches thousands.
-- Owner uses an **iPhone** (any browser; all iOS browsers run on Safari's WebKit engine, so test against iOS Safari). Should also work on Android Chrome. Scanning works in a normal browser tab (don't rely on home-screen install for camera). Because iOS can clear site data, show a "back up your portfolio" reminder after changes if no export in 14 days, and request persistent storage where supported.
+- Owner uses an **iPhone** (any browser; all iOS browsers run on Safari's WebKit engine, so test against iOS Safari). Should also work on Android Chrome. Scanning works in a normal browser tab (don't rely on home-screen install for camera). Because iOS can clear site data after 7 days of non-use, show a "back up your portfolio" reminder after changes if no export in 7 days, and request persistent storage where supported.
 - Unpriced cards excluded from total with a visible count.
 
 ## Left to the builder
