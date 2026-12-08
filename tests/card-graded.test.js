@@ -92,3 +92,25 @@ test('picking a search result remembers the match', async () => {
   expect((await getSettings()).piMatch).toEqual({ 'sv03.5-006': 'pi_1' });
   expect(chip(el, 'PSA 10').textContent).toContain('$61.50');
 });
+
+test('sources disagree marker opens the three figures', async () => {
+  const far = { ...PI, ungraded: { ...PI.ungraded, medianUsd: 15 } };
+  const card = { ...CARD, pricing: { ...CARD.pricing, cardmarket: { trend: 8.1, avg30: 7.9, updated: '2026-12-07T15:42:06Z' } } };
+  const el = await mount(card, vi.fn(async () => ({ status: 'ok', data: far })), { getEurUsd: async () => 1.0865 });
+  const pill = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Sources disagree');
+  expect(pill).toBeTruthy();
+  pill.click();
+  const sheet = document.querySelector('.sheet');
+  expect(sheet.textContent).toContain('PokeInvest sold');
+  expect(sheet.textContent).toContain('$15.00');
+  expect(sheet.textContent).toContain('140 sales');
+  expect(sheet.textContent).toContain('Cardmarket trend');
+  expect(sheet.textContent).toContain('€8.10 at 1.0865');
+  expect(sheet.textContent).toContain('$8.80');
+});
+
+test('agreeing sources show a quiet check link instead', async () => {
+  const el = await mount(CARD, vi.fn(async () => ({ status: 'ok', data: PI })), { getEurUsd: async () => null });
+  expect(el.textContent).not.toContain('Sources disagree');
+  expect([...el.querySelectorAll('button')].some((b) => b.textContent === 'Check sources')).toBe(true);
+});

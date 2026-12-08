@@ -350,3 +350,8 @@ table.acc tr.bad td { color: var(--bad); }
 .chip-add { margin-top: 4px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .pi-info { margin-top: 10px; gap: 6px; }
 .pi-info .grades { display: grid; gap: 4px; }
+
+/* Price cross-check */
+.check-slot { margin-top: 6px; }
+.pill.warn { border: 0; background: #3a2a12; color: #ffb547; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.link-quiet { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }

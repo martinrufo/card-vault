@@ -4,6 +4,8 @@ import { priceFor, priceVariants, defaultVariant, variantLabel } from '../lib/pr
 import { addItem, getItem, updateItem, getSettings, setSettings, needsBackupReminder } from '../lib/store.js';
 import { getPiPrices, gradeOf, searchPi, API as PI_SITE } from '../lib/pokeinvest.js';
 import { piRefFor, chipValue } from '../lib/graded.js';
+import { crossCheck, cardmarketFor, getEurUsd } from '../lib/crosscheck.js';
+import { checkBadge } from '../ui/crosscheck.js';
 import { itemKey } from '../lib/totals.js';
 import { applyWear } from '../lib/centering.js';
 import { gradingVerdict } from '../lib/verdict.js';
@@ -19,7 +21,7 @@ const PI_LINES = {
 
 /** @param {{loadCard?: Function, getPiPrices?: Function, searchPi?: Function}} [deps] for tests */
 export async function render(el, params, deps = {}) {
-  const { loadCard: load = loadCard, getPiPrices: getPi = getPiPrices, searchPi: findPi = searchPi } = deps;
+  const { loadCard: load = loadCard, getPiPrices: getPi = getPiPrices, searchPi: findPi = searchPi, getEurUsd: eurUsd = getEurUsd } = deps;
   el.append(h('p', { class: 'muted' }, 'Loading card…'));
   let card, stale;
   try {
@@ -39,10 +41,12 @@ export async function render(el, params, deps = {}) {
   let settings = await getSettings();
   let pi = { status: 'loading' }; // PokeInvest answer for the current version
   let piSeq = 0;
+  let rate = null; // EUR→USD for the Cardmarket figure
   const local = { wear: 'clean', psa10Price: null, psa9Price: null }; // used until the card is in the portfolio
 
   const priceEl = h('div', { class: 'price-big num' });
   const sourceEl = h('div', { class: 'muted small' });
+  const checkEl = h('div', { class: 'check-slot' });
   const ownedEl = h('div', { class: 'small muted' });
   const gradePanel = h('div', { class: 'panel stack' });
   const chipsEl = h('div', { class: 'chips' });
@@ -131,6 +135,13 @@ export async function render(el, params, deps = {}) {
     priceEl.textContent = p ? usd(p.usd) : 'No price';
     sourceEl.textContent = (variants.length === 1 ? variantLabel(variant) + ' · ' : '') + priceSource(p) + (stale ? ' · offline, last known' : '');
     seg?.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === variant)));
+    const cm = cardmarketFor(card, variant);
+    const u = pi.data?.ungraded;
+    checkEl.replaceChildren(...[checkBadge(crossCheck({
+      tcgplayer: p ? { usd: p.usd, updated: p.updated } : null,
+      pokeinvest: u ? { usd: u.medianUsd, sales: u.sales, date: u.newestSale?.date ?? null } : null,
+      cardmarket: cm && rate ? { usd: Math.round(cm.eur * rate * 100) / 100, eur: cm.eur, rate, updated: cm.updated } : null,
+    }))].filter(Boolean));
     const item = await getItem(itemKey({ cardId: card.id, variant }));
     ownedEl.textContent = item ? `In your Vault · qty ${item.qty}` : '';
     renderGrade(item, p);
@@ -214,7 +225,7 @@ export async function render(el, params, deps = {}) {
       h('div', {},
         h('h1', {}, card.name),
         h('div', { class: 'muted small' }, [card.set?.name, `#${card.number}${card.set?.official ? '/' + card.set.official : ''}`, card.rarity].filter(Boolean).join(' · ')),
-        priceEl, sourceEl, ownedEl)),
+        priceEl, sourceEl, checkEl, ownedEl)),
     chipsEl,
     piEl,
     h('div', { class: 'stack', style: { marginTop: '16px' } },
@@ -234,6 +245,10 @@ export async function render(el, params, deps = {}) {
   );
   await refresh();
   loadPi();
+  eurUsd().then((r) => {
+    rate = r;
+    if (r) refresh();
+  });
 }
 
 function back() {

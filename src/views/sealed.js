@@ -4,9 +4,14 @@ import { addSealed, getItem, needsBackupReminder } from '../lib/store.js';
 import { itemKey } from '../lib/totals.js';
 import { priceSource } from '../ui/price.js';
 import { icon } from '../ui/icons.js';
+import { getPiPrices } from '../lib/pokeinvest.js';
+import { crossCheck } from '../lib/crosscheck.js';
+import { checkBadge } from '../ui/crosscheck.js';
 
 /** A sealed product page: price, add to Vault; the chart and cross-check fill in below. */
-export async function render(el, params) {
+/** @param {{getPiPrices?: Function}} [deps] for tests */
+export async function render(el, params, deps = {}) {
+  const { getPiPrices: getPi = getPiPrices } = deps;
   const id = Number(params.id);
   el.append(back(), skeleton());
   let catalog;
@@ -62,6 +67,19 @@ export async function render(el, params) {
     chartSlot
   );
   await refreshOwned();
+
+  // Cross-check against PokeInvest's sold median where it lists the product (no Cardmarket figure for sealed).
+  if (p) {
+    getPi(id, { auto: false }).then((r) => {
+      const u = r.data?.ungraded;
+      if (!u || !el.isConnected) return;
+      checkSlot.replaceChildren(...[checkBadge(crossCheck({
+        tcgplayer: { usd: p.usd, updated: p.updated },
+        pokeinvest: { usd: u.medianUsd, sales: u.sales, date: u.newestSale?.date ?? null },
+        cardmarket: null,
+      }))].filter(Boolean));
+    }).catch(() => {});
+  }
 }
 
 function skeleton() {
