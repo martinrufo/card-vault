@@ -11,6 +11,7 @@ export function checkBadge(result) {
 }
 
 function openSheet(result) {
+  const today = new Date().toISOString().slice(0, 10);
   document.querySelector('.sheet.sources')?.remove();
   const sheet = h('div', { class: 'sheet sources stack', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Price sources' },
     h('h2', { style: { margin: 0 } }, 'Price sources'),
@@ -24,6 +25,7 @@ function openSheet(result) {
           r.source === 'TCGplayer' ? 'market price' : null,
           typeof r.sales === 'number' ? `${r.sales} sale${r.sales === 1 ? '' : 's'}` : null,
           r.eur != null ? `€${r.eur.toFixed(2)} at ${r.rate}` : null,
+          r.rateDate && r.rateDate !== today ? `rate ${when(r.rateDate)}` : null,
           when(r.date),
         ].filter(Boolean).join(' · '))),
       h('div', { class: 'num', style: { fontWeight: 700 } }, usd(r.usd)))),

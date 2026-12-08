@@ -35,12 +35,17 @@ test('crossCheck without TCGplayer never flags', () => {
 
 test('getEurUsd caches per day', async () => {
   const f = vi.fn(async () => Response.json({ base: 'EUR', date: '2026-12-07', rates: { USD: 1.0865 } }));
-  expect(await getEurUsd({ now: new Date('2026-12-07T09:00:00Z'), fetchFn: f })).toBe(1.0865);
-  expect(await getEurUsd({ now: new Date('2026-12-07T18:00:00Z'), fetchFn: f })).toBe(1.0865);
+  expect(await getEurUsd({ now: new Date('2026-12-07T09:00:00Z'), fetchFn: f })).toEqual({ rate: 1.0865, date: '2026-12-07' });
+  expect(await getEurUsd({ now: new Date('2026-12-07T18:00:00Z'), fetchFn: f })).toEqual({ rate: 1.0865, date: '2026-12-07' });
   expect(f).toHaveBeenCalledTimes(1);
   expect(f.mock.calls[0][0]).toBe('https://api.frankfurter.dev/v1/latest?from=EUR&to=USD');
+});
+
+test('getEurUsd offline keeps the stale rate and the day it was fetched', async () => {
+  const f = vi.fn(async () => Response.json({ base: 'EUR', date: '2026-12-07', rates: { USD: 1.0865 } }));
+  await getEurUsd({ now: new Date('2026-12-07T09:00:00Z'), fetchFn: f });
   const off = async () => { throw new TypeError('offline'); };
-  expect(await getEurUsd({ now: new Date('2026-12-08T09:00:00Z'), fetchFn: off })).toBe(1.0865);
+  expect(await getEurUsd({ now: new Date('2026-12-09T09:00:00Z'), fetchFn: off })).toEqual({ rate: 1.0865, date: '2026-12-07' });
 });
 
 test('getEurUsd with nothing cached and offline is null', async () => {

@@ -44,6 +44,7 @@ export async function render(el, params, deps = {}) {
   let pi = { status: 'loading' }; // PokeInvest answer for the current version
   let piSeq = 0;
   let rate = null; // EUR→USD for the Cardmarket figure
+  let rateDate = null; // the day that rate was fetched
   const local = { wear: 'clean', psa10Price: null, psa9Price: null }; // used until the card is in the portfolio
 
   const priceEl = h('div', { class: 'price-big num' });
@@ -163,7 +164,7 @@ export async function render(el, params, deps = {}) {
     checkEl.replaceChildren(...[checkBadge(crossCheck({
       tcgplayer: p ? { usd: p.usd, updated: p.updated } : null,
       pokeinvest: u ? { usd: u.medianUsd, sales: u.sales, date: u.newestSale?.date ?? null } : null,
-      cardmarket: cm && rate ? { usd: Math.round(cm.eur * rate * 100) / 100, eur: cm.eur, rate, updated: cm.updated } : null,
+      cardmarket: cm && rate ? { usd: Math.round(cm.eur * rate * 100) / 100, eur: cm.eur, rate, rateDate, updated: cm.updated } : null,
     }))].filter(Boolean));
     const item = await getItem(itemKey({ cardId: card.id, variant }));
     ownedEl.textContent = item ? `In your Vault · qty ${item.qty}` : '';
@@ -271,8 +272,9 @@ export async function render(el, params, deps = {}) {
   loadPi();
   loadChart();
   eurUsd().then((r) => {
-    rate = r;
-    if (r) refresh();
+    rate = r?.rate ?? null;
+    rateDate = r?.date ?? null;
+    if (rate) refresh();
   });
 }
 

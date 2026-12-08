@@ -108,7 +108,7 @@ test('picking a search result remembers the match', async () => {
 test('sources disagree marker opens the three figures', async () => {
   const far = { ...PI, ungraded: { ...PI.ungraded, medianUsd: 15 } };
   const card = { ...CARD, pricing: { ...CARD.pricing, cardmarket: { trend: 8.1, avg30: 7.9, updated: '2026-12-07T15:42:06Z' } } };
-  const el = await mount(card, vi.fn(async () => ({ status: 'ok', data: far })), { getEurUsd: async () => 1.0865 });
+  const el = await mount(card, vi.fn(async () => ({ status: 'ok', data: far })), { getEurUsd: async () => ({ rate: 1.0865, date: '2026-12-07' }) });
   const pill = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Sources disagree');
   expect(pill).toBeTruthy();
   pill.click();
