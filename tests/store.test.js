@@ -123,6 +123,14 @@ describe('export / import', () => {
     await expect(importJSON('{"app":"card-vault","version":1,"items":[{"qty":1}]}')).rejects.toBeInstanceOf(ImportError);
     expect(await listItems()).toHaveLength(1);
   });
+  it('does not call an older or unknown backup newer', async () => {
+    const older = await importJSON('{"app":"card-vault","version":0,"items":[]}').catch((e) => e);
+    expect(older.message).toContain('older or unknown');
+    const unknown = await importJSON('{"app":"card-vault","items":[]}').catch((e) => e);
+    expect(unknown.message).toContain('older or unknown');
+    const newer = await importJSON('{"app":"card-vault","version":2,"items":[]}').catch((e) => e);
+    expect(newer.message).toContain('newer');
+  });
 });
 
 describe('needsBackupReminder', () => {

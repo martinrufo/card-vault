@@ -166,7 +166,11 @@ export async function importJSON(text) {
     throw new ImportError("That file isn't a Card Vault backup.");
   }
   if (!data || data.app !== 'card-vault') throw new ImportError("That file isn't a Card Vault backup.");
-  if (data.version !== 1) throw new ImportError('This backup is from a newer version of Card Vault.');
+  if (data.version !== 1) {
+    throw new ImportError(Number(data.version) > 1
+      ? 'This backup is from a newer version of Card Vault.'
+      : 'This backup is from an older or unknown version of Card Vault.');
+  }
   if (!Array.isArray(data.items) || !data.items.every(validItem)) throw new ImportError('This backup is damaged.');
 
   await clear(items);
