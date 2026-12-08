@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { variantKey, seriesKey, shardOf, emptyHistory, addDay, compact, isSealed, sealedRows } from '../src/lib/history.js';
+import { variantKey, seriesKey, shardOf, emptyHistory, addDay, compact, isSealed, sealedRows, carryFailedSealed } from '../src/lib/history.js';
 
 test('variantKey matches TCGdex keys', () => {
   expect(variantKey('Normal')).toBe('normal');
@@ -73,4 +73,16 @@ test('sealedRows picks products without a Number', () => {
   expect(sealedRows(products, prices, { name: 'SV: Scarlet & Violet 151' })).toEqual([
     { id: 10, name: '151 Booster Bundle', set: 'SV: Scarlet & Violet 151', image: 'https://x/10_200w.jpg', cents: 16109 },
   ]);
+});
+
+test('carryFailedSealed keeps a failed group\'s rows from yesterday', () => {
+  const fresh = [{ id: 1, name: 'A ETB', set: 'Set A' }];
+  const previous = [
+    { id: 1, name: 'A ETB', set: 'Set A' }, // successful group: today's row wins
+    { id: 2, name: 'B booster box', set: 'Set B' },
+    { id: 3, name: 'B ETB', set: 'Set B' },
+    { id: 4, name: 'C box', set: 'Set C' }, // dropped like a wholesale write
+  ];
+  const merged = carryFailedSealed(previous, fresh, new Set(['Set B']));
+  expect(merged.map((r) => r.id)).toEqual([1, 2, 3]);
 });

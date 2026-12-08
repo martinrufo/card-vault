@@ -81,3 +81,12 @@ export function sealedRows(products, prices, group) {
     return { id: p.productId, name: p.name, set: group.name, image: p.imageUrl || null, cents: cents(row) };
   });
 }
+
+/**
+ * Today's sealed rows, plus yesterday's rows for groups that failed this run (matched by set name).
+ * Otherwise one failed group silently removes its sealed products from the catalog until the next run.
+ */
+export function carryFailedSealed(previous, fresh, failedSets) {
+  const have = new Set(fresh.map((r) => r.set));
+  return [...fresh, ...previous.filter((r) => failedSets.has(r.set) && !have.has(r.set))];
+}

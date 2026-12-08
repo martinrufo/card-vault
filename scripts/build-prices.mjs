@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { SHARDS, shardOf, emptyHistory, addDay, compact, sealedRows } from '../src/lib/history.js';
+import { SHARDS, shardOf, emptyHistory, addDay, compact, sealedRows, carryFailedSealed } from '../src/lib/history.js';
 import { backfillLoop } from './lib/backfill.mjs';
 
 const BASE = 'https://tcgcsv.com';
@@ -112,6 +112,7 @@ async function daily(opts) {
   const rows = [];
   const sealed = [];
   const failed = [];
+  const failedNames = new Set();
   await pool(groups, CONCURRENCY, async (g) => {
     try {
       const [products, prices] = await Promise.all([
@@ -122,12 +123,23 @@ async function daily(opts) {
       sealed.push(...sealedRows(products.results, prices.results, g));
     } catch (e) {
       failed.push(g.groupId);
+      failedNames.add(g.name);
       console.warn(`Skipping group ${g.groupId} (${g.name}): ${e.message}`);
     }
   });
   if (failed.length > groups.length * MAX_FAILED_SHARE) {
     console.error(`${failed.length} of ${groups.length} groups failed; not writing anything.`);
     process.exit(1);
+  }
+  if (failedNames.size) {
+    // Today's run can't rebuild a failed group, so keep yesterday's sealed rows for it.
+    let previous = [];
+    try {
+      previous = JSON.parse(await readFile(join(opts.out, 'sealed.json'), 'utf8')).items || [];
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+    }
+    sealed.push(...carryFailedSealed(previous, sealed, failedNames));
   }
   const shards = await loadShards(opts.out);
   addDate(shards, date, rows);
