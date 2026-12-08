@@ -50,10 +50,14 @@ Table stakes across the five apps: camera scan, raw market prices, lists/folders
 - **Wishlist**: save cards or sealed items you want, with their prices.
 - **Set checklists**: per set, owned vs. missing, completion %, with the variant (normal/reverse/holo) counted.
 - **Graded items** as first-class Vault entries (company + grade), separate from raw copies of the same card.
+- **Condition** per raw entry: Near Mint (default), Lightly Played, Moderately Played, Heavily Played, Damaged. Copies in different conditions are separate entries, like versions. The free price data is TCGplayer's market price, which is for Near Mint, so the price is labeled "NM price" on entries below NM; no made-up condition discount. (Added 2026-12-07 at the owner's request.)
+- **Folders**: the owner names folders ("Binder 1", "For trade", "Sealed shelf"); each Vault entry can sit in one folder, and the Vault filters by folder alongside the All / Cards / Sealed / Graded chips. Folders travel in backups. (Added 2026-12-07.)
+- **Top movers**: on the Vault, the owner's cards that rose or fell most over the last 7 days (by price and by percent), from the same daily price history as the charts. Needs Plan 2's price history. (Added 2026-12-07.)
+- **Browse by set**: open any set (from search or a card page) to see all its cards in number order, with prices, and add from there. Shares its screen with the set checklist, which adds owned/missing marks. (Added 2026-12-07.)
 - Keep: centering tool, "Worth grading?", backups, Home Screen install, offline use of what's cached.
 
 ## Non-goals
-- Accounts, cloud sync, friends/social feed, price alerts by notification. They need a server; the app stays serverless.
+- Accounts, cloud sync, friends/social feed, price alerts by notification, sharing (the owner set it aside 2026-12-07). They need a server; the app stays serverless.
 - Buying/selling or trade analyzers.
 - Japanese and other non-English cards (TCGdex has some data; revisit later).
 - Other games (Magic, etc.).
