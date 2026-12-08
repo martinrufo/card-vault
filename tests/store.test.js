@@ -105,6 +105,16 @@ describe('export / import', () => {
     expect(await importJSON(json)).toEqual({ imported: 2 });
     expect((await listItems()).map((i) => i.cardId).sort()).toEqual(['sv1-25', 'swsh3-136']);
   });
+  it('round-trips manual PokeInvest matches but never the API key', async () => {
+    await addItem(card(), 'normal');
+    await setSettings({ piMatch: { 'swsh3-136': 'pi_45353' }, piKey: 'secret-key' });
+    const json = await exportJSON();
+    expect(JSON.parse(json).settings).toEqual({ fee: 25, piMatch: { 'swsh3-136': 'pi_45353' } });
+    expect(json).not.toContain('secret-key');
+    await _clearAll();
+    await importJSON(json);
+    expect((await getSettings()).piMatch).toEqual({ 'swsh3-136': 'pi_45353' });
+  });
   it('rejects bad files and leaves the portfolio alone', async () => {
     await addItem(card(), 'normal');
     await expect(importJSON('not json')).rejects.toBeInstanceOf(ImportError);

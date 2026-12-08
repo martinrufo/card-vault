@@ -130,7 +130,7 @@ export async function updateSettings(fn) {
 /** Build the backup file text. Does not count as a backup until markExported() after it was saved/shared. */
 export async function exportJSON() {
   const s = await getSettings();
-  return JSON.stringify({ app: 'card-vault', version: 1, exportedAt: new Date().toISOString(), items: await listItems(), settings: { fee: s.fee } }, null, 2);
+  return JSON.stringify({ app: 'card-vault', version: 1, exportedAt: new Date().toISOString(), items: await listItems(), settings: { fee: s.fee, piMatch: s.piMatch } }, null, 2);
 }
 
 export async function markExported(at = new Date()) {
@@ -173,6 +173,11 @@ export async function importJSON(text) {
   for (const it of data.items) await set(itemKey(it), normalizeItem(it), items);
   const fee = Number(data.settings?.fee);
   if (Number.isFinite(fee) && fee >= 0) await setSettings({ fee });
+  // Manual PokeInvest matches are not secret; the API key is never exported.
+  const piMatch = data.settings?.piMatch;
+  if (piMatch && typeof piMatch === 'object' && !Array.isArray(piMatch)) {
+    await setSettings({ piMatch: Object.fromEntries(Object.entries(piMatch).filter(([, v]) => typeof v === 'string')) });
+  }
   return { imported: data.items.length };
 }
 
