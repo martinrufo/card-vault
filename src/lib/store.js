@@ -111,8 +111,17 @@ export async function getSettings() {
 }
 
 export async function setSettings(patch) {
-  const next = { ...(await getSettings()), ...patch };
-  await set('settings', next, settings);
+  return updateSettings(() => patch);
+}
+
+/** Read-modify-write in one transaction, so concurrent writers don't overwrite each other. fn(current) → patch. */
+export async function updateSettings(fn) {
+  let next;
+  await update('settings', (old) => {
+    const current = { ...DEFAULT_SETTINGS, ...(old || {}) };
+    next = { ...current, ...fn(current) };
+    return next;
+  }, settings);
   return next;
 }
 

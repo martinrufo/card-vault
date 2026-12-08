@@ -1,12 +1,13 @@
 // PokeInvest (https://www.pokeinvest.io): graded and ungraded sold prices, with the owner's free key.
 // The key and every result stay on this phone (terms: no redistribution; show "Prices by PokeInvest").
 import { createStore, get, set, clear } from 'idb-keyval';
-import { getSettings, setSettings } from './store.js';
+import { getSettings, setSettings, updateSettings } from './store.js';
 
 export const API = 'https://www.pokeinvest.io';
 export const MONTHLY_CAP = 1000;
 export const AUTO_STOP = 900; // automatic refreshes stop here; lookups the owner opens still go through
 export const TTL_DAYS = 7;
+const ERROR_TTL_DAYS = 1; // a server error is not retried automatically for a day
 const DAY_MS = 24 * 3600 * 1000;
 
 const cache = createStore('card-vault-pi', 'pi');
@@ -19,6 +20,12 @@ const monthOf = (now) => now.toISOString().slice(0, 7);
 export async function piUsage(now = new Date()) {
   const { piUsage: u } = await getSettings();
   return { used: u?.month === monthOf(now) ? u.n : 0, cap: MONTHLY_CAP };
+}
+
+/** Count one call (atomically, so overlapping lookups all count). */
+async function countCall(now) {
+  const month = monthOf(now);
+  await updateSettings((s) => ({ piUsage: { month, n: (s.piUsage?.month === month ? s.piUsage.n : 0) + 1 } }));
 }
 
 async function setUsed(now, n) {
@@ -73,19 +80,23 @@ export async function getPiPrices(ref, { auto = false, now = new Date(), fetchFn
   if (s.piKeyBad) return { status: 'badkey' };
   const key = String(ref);
   const hit = await get(key, cache);
-  if (hit && now.getTime() - Date.parse(hit.fetchedAt) < TTL_DAYS * DAY_MS) {
+  const age = hit ? now.getTime() - Date.parse(hit.fetchedAt) : Infinity;
+  // A stale copy to fall back on: the last good answer, kept across later errors.
+  const stale = hit?.data ? { status: 'offline', data: hit.data, fetchedAt: hit.okAt ?? hit.fetchedAt } : { status: 'offline' };
+  if (hit?.status === 'error' && age < ERROR_TTL_DAYS * DAY_MS) return stale;
+  if (hit && hit.status !== 'error' && age < TTL_DAYS * DAY_MS) {
     return hit.status === 'ok' ? { status: 'ok', data: hit.data, fetchedAt: hit.fetchedAt } : { status: 'none', fetchedAt: hit.fetchedAt };
   }
   const { used } = await piUsage(now);
   if (auto && used >= AUTO_STOP) return { status: 'limit' };
-  await setUsed(now, used + 1);
 
   let res;
   try {
     res = await fetchFn(`${API}/api/prices/${encodeURIComponent(key)}`, { headers: { 'X-API-Key': s.piKey } });
   } catch {
-    return hit?.status === 'ok' ? { status: 'offline', data: hit.data, fetchedAt: hit.fetchedAt } : { status: 'offline' };
+    return stale; // no call reached PokeInvest, so nothing is counted
   }
+  await countCall(now);
   if (res.status === 401 || res.status === 403) {
     await setSettings({ piKeyBad: true });
     return { status: 'badkey' };
@@ -100,7 +111,8 @@ export async function getPiPrices(ref, { auto = false, now = new Date(), fetchFn
     return { status: 'none', fetchedAt };
   }
   if (!res.ok) {
-    return hit?.status === 'ok' ? { status: 'offline', data: hit.data, fetchedAt: hit.fetchedAt } : { status: 'offline' };
+    await set(key, { fetchedAt, status: 'error', data: hit?.data, okAt: hit?.data ? hit.okAt ?? hit.fetchedAt : undefined }, cache);
+    return stale;
   }
   const raw = await res.json();
   // A bare number can also be PokeInvest's own id: only trust the answer if it is the product we asked for.
@@ -128,7 +140,10 @@ export async function searchPi(q, fetchFn = fetch) {
   return (body.cards || []).map(({ id, name, number, set, type }) => ({ id, name, number, set, type }));
 }
 
-/** When this ref was last fetched (ISO), or null if never. */
-export async function piCachedAt(ref) {
-  return (await get(String(ref), cache))?.fetchedAt ?? null;
+/** When this ref was last fetched (ISO), or null if never or its error has expired (it is due again). */
+export async function piCachedAt(ref, now = new Date()) {
+  const hit = await get(String(ref), cache);
+  if (!hit) return null;
+  if (hit.status === 'error' && now.getTime() - Date.parse(hit.fetchedAt) >= ERROR_TTL_DAYS * DAY_MS) return null;
+  return hit.fetchedAt;
 }

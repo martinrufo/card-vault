@@ -41,7 +41,7 @@ export async function refreshGraded(items, { cardFor, now = new Date(), max = 10
     if (!it.grade) continue;
     const ref = piRefFor(cardFor(it.cardId) ?? { id: it.cardId }, it.variant, piMatch);
     if (ref == null) continue;
-    const at = await cachedAt(ref);
+    const at = await cachedAt(ref, now);
     const age = at ? now.getTime() - Date.parse(at) : Infinity;
     jobs.push({ it, ref, age, fresh: age < TTL_DAYS * 24 * 3600 * 1000 });
   }

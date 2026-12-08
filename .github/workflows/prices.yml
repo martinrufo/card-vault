@@ -40,7 +40,8 @@ jobs:
           fi
       - name: Build prices
         timeout-minutes: 280
-        run: node scripts/build-prices.mjs --out data-branch ${{ inputs.backfill && '--backfill' || '' }}
+        # A backfill stops itself after 240 minutes and publishes what it has; run it again to finish.
+        run: node scripts/build-prices.mjs --out data-branch ${{ inputs.backfill && '--backfill --budget-min 240' || '' }}
       - name: Publish (one commit, replacing the branch, so history files don't pile up in git)
         working-directory: data-branch
         run: |

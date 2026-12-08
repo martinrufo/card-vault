@@ -191,3 +191,10 @@ describe('sealed entries', () => {
     expect(await getItem('tcgp-1|sealed')).toMatchObject({ kind: 'sealed', productId: 1, qty: 1, name: 'ETB' });
   });
 });
+
+describe('settings writes', () => {
+  it('concurrent setSettings calls both survive', async () => {
+    await Promise.all([setSettings({ fee: 30 }), setSettings({ piKey: 'k' }), setSettings({ eurUsd: { date: 'd', rate: 1.1 } })]);
+    expect(await getSettings()).toMatchObject({ fee: 30, piKey: 'k', eurUsd: { date: 'd', rate: 1.1 } });
+  });
+});

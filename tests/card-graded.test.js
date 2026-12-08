@@ -124,3 +124,26 @@ test('price history chart for the current version', async () => {
   expect(el.querySelector('.chart path')).toBeTruthy();
   expect(el.textContent).toContain('+$0.75');
 });
+
+const TWO = {
+  ...CARD,
+  pricing: { tcgplayer: { updated: CARD.pricing.tcgplayer.updated, holofoil: { productId: 502558, marketPrice: 7.75 }, 'reverse-holofoil': { productId: 777, marketPrice: 12.5 } } },
+};
+
+test('switching versions updates the price', async () => {
+  const el = await mount(TWO, vi.fn(async () => ({ status: 'nokey' })));
+  [...el.querySelectorAll('.seg button')].find((b) => b.textContent === 'Reverse holo').click();
+  await flush();
+  expect(el.querySelector('.price-big').textContent).toBe('$12.50');
+});
+
+test('after a version switch the old version graded figures are not shown', async () => {
+  let release;
+  const get = vi.fn(async (ref) => (ref === 502558 ? { status: 'ok', data: PI } : new Promise((r) => { release = r; })));
+  const el = await mount(TWO, get);
+  expect(chip(el, 'PSA 10').textContent).toContain('$61.50');
+  [...el.querySelectorAll('.seg button')].find((b) => b.textContent === 'Reverse holo').click();
+  await flush();
+  expect(chip(el, 'PSA 10').textContent).not.toContain('$61.50');
+  release({ status: 'none' });
+});

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { test, expect, vi, beforeEach } from 'vitest';
 import SAMPLE from './fixtures/pi-prices.json';
-import { getPiPrices, gradeOf, setPiKey, piUsage, searchPi, _clearPi } from '../src/lib/pokeinvest.js';
+import { getPiPrices, gradeOf, setPiKey, piUsage, searchPi, piCachedAt, _clearPi } from '../src/lib/pokeinvest.js';
 import { _clearAll, setSettings, getSettings } from '../src/lib/store.js';
 
 const ok = () => vi.fn(async () => Response.json(SAMPLE));
@@ -104,4 +104,28 @@ test('a numeric ref that resolves to another product is treated as none', async 
   const f = vi.fn(async () => Response.json({ ...SAMPLE, tcgplayer_id: 999 }));
   expect((await getPiPrices(502558, { fetchFn: f, now: DEC7 })).status).toBe('none');
   expect((await getPiPrices('pi_45200', { fetchFn: f, now: DEC7 })).status).toBe('ok');
+});
+
+test('offline attempts are not counted', async () => {
+  await setPiKey('k');
+  await getPiPrices(502558, { fetchFn: async () => { throw new TypeError('offline'); }, now: DEC7, auto: true });
+  expect((await piUsage(DEC7)).used).toBe(0);
+});
+
+test('a server error is counted once and not retried automatically for a day', async () => {
+  await setPiKey('k');
+  const f = status(500);
+  expect((await getPiPrices(502558, { fetchFn: f, now: DEC7, auto: true })).status).toBe('offline');
+  await getPiPrices(502558, { fetchFn: f, now: new Date(DEC7.getTime() + 3600e3), auto: true });
+  expect(f).toHaveBeenCalledTimes(1);
+  expect((await piUsage(DEC7)).used).toBe(1);
+  await getPiPrices(502558, { fetchFn: f, now: days(2), auto: true });
+  expect(f).toHaveBeenCalledTimes(2);
+});
+
+test('piCachedAt reports an expired error as due', async () => {
+  await setPiKey('k');
+  await getPiPrices(502558, { fetchFn: status(500), now: DEC7 });
+  expect(await piCachedAt(502558, DEC7)).toBe(DEC7.toISOString());
+  expect(await piCachedAt(502558, days(2))).toBeNull();
 });

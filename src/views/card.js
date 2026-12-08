@@ -23,7 +23,7 @@ const PI_LINES = {
 
 /** @param {{loadCard?: Function, getPiPrices?: Function, searchPi?: Function}} [deps] for tests */
 export async function render(el, params, deps = {}) {
-  const { loadCard: load = loadCard, getPiPrices: getPi = getPiPrices, searchPi: findPi = searchPi, getEurUsd: eurUsd = getEurUsd, loadHistory: history = loadHistory } = deps;
+  const { loadCard: load = loadCard, getPiPrices: getPi = getPiPrices, searchPi: findPi = searchPi, getEurUsd: eurUsd = getEurUsd, loadHistory: loadHist = loadHistory } = deps;
   el.append(h('p', { class: 'muted' }, 'Loading card…'));
   let card, stale;
   try {
@@ -59,7 +59,7 @@ export async function render(el, params, deps = {}) {
     const id = ++chartSeq;
     const pid = productIdFor(card, variant);
     chartSlot.replaceChildren(h('div', { class: 'skeleton', style: { height: '150px' } }));
-    const hist = pid == null ? null : await history(pid);
+    const hist = pid == null ? null : await loadHist(pid);
     if (id !== chartSeq) return;
     // No history file at all (site not built yet, offline): leave the space empty rather than say "no history".
     chartSlot.replaceChildren(...(pid != null && !hist ? [] : [chart(seriesFor(hist, pid, variant), { today: new Date().toISOString().slice(0, 10) })]));
@@ -73,6 +73,9 @@ export async function render(el, params, deps = {}) {
   async function setVariant(v) {
     variant = v;
     history.replaceState(null, '', `#/card/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(v)}`);
+    // Forget the previous version's PokeInvest answer (and drop its pending reply) before repainting.
+    pi = { status: 'loading' };
+    piSeq++;
     await refresh();
     loadPi();
     loadChart();

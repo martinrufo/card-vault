@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 // Builds the sealed catalog and TCGplayer price history from tcgcsv.com (Pokémon is category 3).
-//   node scripts/build-prices.mjs --out <dir> [--groups 23237,24073] [--backfill [--from 2024-02-08]]
+//   node scripts/build-prices.mjs --out <dir> [--groups 23237,24073] [--backfill [--from 2024-02-08] [--budget-min 240]]
 // Writes <out>/sealed.json, <out>/prices/<shard>.json (256 shards by product id) and <out>/prices/meta.json.
 // Existing shards in <out> are extended, so the daily run adds one point per day.
-// --backfill instead fills past dates from tcgcsv's daily archives (needs `bsdtar`).
+// --backfill instead fills past dates from tcgcsv's daily archives (needs `bsdtar`). It stops by itself after
+// --budget-min minutes and writes what it has; a re-run picks up the dates still missing.
 import { mkdir, readFile, writeFile, readdir, rm, mkdtemp } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { SHARDS, shardOf, emptyHistory, addDay, compact, sealedRows } from '../src/lib/history.js';
+import { backfillLoop } from './lib/backfill.mjs';
 
 const BASE = 'https://tcgcsv.com';
 const CAT = 3;
@@ -21,12 +23,13 @@ const DAY_MS = 24 * 3600 * 1000;
 const HEADERS = { 'User-Agent': 'card-vault-prices/1.0' };
 
 function args(argv) {
-  const out = { backfill: false, from: '2024-02-08' };
+  const out = { backfill: false, from: '2024-02-08', budgetMin: Infinity };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === '--out' || k === '--from') out[k.slice(2)] = argv[++i];
     else if (k === '--groups') out.groups = new Set(argv[++i].split(',').map(Number));
     else if (k === '--backfill') out.backfill = true;
+    else if (k === '--budget-min') out.budgetMin = Number(argv[++i]);
     else throw new Error(`Unknown argument ${k}`);
   }
   if (!out.out) throw new Error('Usage: build-prices.mjs --out <dir> [--groups a,b] [--backfill [--from YYYY-MM-DD]]');
@@ -149,43 +152,48 @@ async function backfill(opts) {
   const todo = dates.filter((d) => !have.has(d));
   console.log(`Backfilling ${todo.length} dates (${dates.length - todo.length} already present)`);
   const tmp = await mkdtemp(join(tmpdir(), 'cv-prices-'));
-  let done = 0;
+  const started = Date.now();
+  let result;
   try {
-    for (const date of todo) {
-      const res = await fetchRetry(`${BASE}/archive/tcgplayer/prices-${date}.ppmd.7z`);
-      if (!res) {
-        console.warn(`No archive for ${date}`);
-        continue;
-      }
-      const file = join(tmp, 'a.7z');
-      await writeFile(file, Buffer.from(await res.arrayBuffer()));
-      const out = join(tmp, 'x');
-      await mkdir(out, { recursive: true });
-      execFileSync('bsdtar', ['-xf', file, '-C', out, `${date}/${CAT}`]);
-      const dir = join(out, date, String(CAT));
-      const rows = [];
-      for (const g of existsSync(dir) ? await readdir(dir) : []) {
-        if (opts.groups && !opts.groups.has(Number(g))) continue;
+    result = await backfillLoop(todo, {
+      deadline: started + opts.budgetMin * 60 * 1000,
+      loadDay: async (date) => {
+        const res = await fetchRetry(`${BASE}/archive/tcgplayer/prices-${date}.ppmd.7z`);
+        if (!res) return null;
+        const file = join(tmp, 'a.7z');
+        const out = join(tmp, 'x');
         try {
-          rows.push(...JSON.parse(await readFile(join(dir, g, 'prices'), 'utf8')).results);
-        } catch (e) {
-          console.warn(`${date} group ${g}: ${e.message}`);
+          await writeFile(file, Buffer.from(await res.arrayBuffer()));
+          await mkdir(out, { recursive: true });
+          execFileSync('bsdtar', ['-xf', file, '-C', out, `${date}/${CAT}`]);
+          const dir = join(out, date, String(CAT));
+          const rows = [];
+          for (const g of existsSync(dir) ? await readdir(dir) : []) {
+            if (opts.groups && !opts.groups.has(Number(g))) continue;
+            try {
+              rows.push(...JSON.parse(await readFile(join(dir, g, 'prices'), 'utf8')).results);
+            } catch (e) {
+              console.warn(`${date} group ${g}: ${e.message}`);
+            }
+          }
+          return rows;
+        } finally {
+          await rm(out, { recursive: true, force: true });
+          await rm(file, { force: true });
         }
-      }
-      addDate(shards, date, rows);
-      await rm(out, { recursive: true, force: true });
-      await rm(file, { force: true });
-      if (++done % 20 === 0) {
-        await writeShards(opts.out, shards, today); // keep progress if the run times out
-        console.log(`${done}/${todo.length} (${date})`);
-      }
-    }
+      },
+      onDay: (date, rows) => addDate(shards, date, rows),
+      checkpoint: async (n) => {
+        await writeShards(opts.out, shards, today); // keep progress locally if the process dies
+        console.log(`${n}/${todo.length}`);
+      },
+    });
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
   compactAll(shards, today);
   await writeShards(opts.out, shards, today);
-  console.log(`Backfilled ${done} dates`);
+  console.log(`Backfilled ${result.done} dates, skipped ${result.skipped}${result.stopped ? '; stopped at the time budget, run again for the rest' : ''}`);
 }
 
 const opts = args(process.argv.slice(2));
