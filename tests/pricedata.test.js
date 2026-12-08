@@ -21,6 +21,14 @@ test('sealedById finds by product id', () => {
   expect(sealedById(null, 1)).toBeNull();
 });
 
+test('sealedById builds a fresh index for a new catalog', () => {
+  const a = { items: [{ id: 1, name: 'A' }] };
+  const b = { items: [{ id: 1, name: 'B' }] };
+  expect(sealedById(a, 1).name).toBe('A');
+  expect(sealedById(a, '1').name).toBe('A');
+  expect(sealedById(b, 1).name).toBe('B');
+});
+
 test('loadSealed returns null on 404', async () => {
   expect(await loadSealed('/', async () => new Response('', { status: 404 }))).toBeNull();
 });

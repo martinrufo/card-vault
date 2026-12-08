@@ -48,8 +48,16 @@ export function searchSealed(catalog, q, limit = 60) {
 /** The catalog's date as a time (tcgcsv updates about 20:00 UTC), so it shows as that day everywhere. */
 export const catalogTime = (catalog) => (catalog?.updated ? `${catalog.updated}T20:00:00Z` : null);
 
+// Built once per catalog object; the catalog is replaced, never mutated in place.
+const sealedIndex = new WeakMap();
 export function sealedById(catalog, id) {
-  return catalog?.items.find((it) => it.id === Number(id)) ?? null;
+  if (!catalog?.items) return null;
+  let byId = sealedIndex.get(catalog);
+  if (!byId) {
+    byId = new Map(catalog.items.map((it) => [it.id, it]));
+    sealedIndex.set(catalog, byId);
+  }
+  return byId.get(Number(id)) ?? null;
 }
 
 /** The history shard holding productId, or null when missing or offline. */
