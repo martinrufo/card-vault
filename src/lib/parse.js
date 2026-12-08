@@ -63,7 +63,7 @@ export function numberVariants(number) {
 export function parseName(text) {
   if (!text) return null;
   const cleaned = text.replace(/evolves\s+from\s+\S+/gi, ' ');
-  const words = cleaned.match(/[A-ZÀ-Þ][a-zß-ÿ'’.\-]{3,}/g) || [];
+  const words = cleaned.match(/[A-ZÀ-Þ][a-zß-ÿ'’.\-]{2,}/g) || [];
   if (!words.length) return null;
   return words.reduce((best, w) => (w.length > best.length ? w : best)).replace(/[.\-'’]+$/, '');
 }

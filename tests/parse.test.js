@@ -53,6 +53,10 @@ describe('parseName', () => {
   it('returns null for junk', () => {
     expect(parseName('12 / ~~ ..')).toBeNull();
   });
+  it('reads three-letter names like Mew and Muk', () => {
+    expect(parseName('Mew\nBASIC')).toBe('Mew');
+    expect(parseName('Muk\nSTAGE 1 HP80')).toBe('Muk');
+  });
 });
 
 describe('rankCandidates', () => {
