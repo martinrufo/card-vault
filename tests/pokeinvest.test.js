@@ -99,6 +99,23 @@ test('searchPi is keyless and not counted', async () => {
   expect((await piUsage(DEC7)).used).toBe(0);
 });
 
+test('a 200 with an unreadable body is a server error and keeps stale data', async () => {
+  await setPiKey('k');
+  await getPiPrices(502558, { fetchFn: ok(), now: DEC7 });
+  const html = vi.fn(async () => new Response('<html>proxy error</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
+  const r = await getPiPrices(502558, { fetchFn: html, now: days(8) });
+  expect(r.status).toBe('offline');
+  expect(r.data.name).toBe('Charizard ex #006');
+  expect(r.fetchedAt).toBe(DEC7.toISOString());
+  await getPiPrices(502558, { fetchFn: html, now: days(8.5) });
+  expect(html).toHaveBeenCalledTimes(1); // the error is cached for a day
+});
+
+test('searchPi treats an unreadable body as no results', async () => {
+  const f = vi.fn(async () => new Response('<html>proxy error</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
+  await expect(searchPi('charizard', f)).resolves.toEqual([]);
+});
+
 test('a numeric ref that resolves to another product is treated as none', async () => {
   await setPiKey('k');
   const f = vi.fn(async () => Response.json({ ...SAMPLE, tcgplayer_id: 999 }));

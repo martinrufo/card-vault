@@ -78,6 +78,12 @@ test('an unmeasured card asks for centering before showing grading gains', async
   expect(el.textContent).not.toContain('Could gain');
 });
 
+test('a failed PokeInvest lookup shows an error instead of an unhandled rejection', async () => {
+  const el = await mount(CARD, vi.fn(async () => { throw new Error('boom'); }));
+  expect(el.textContent).toContain("Couldn't reach PokeInvest");
+  expect(el.textContent).not.toContain('loading');
+});
+
 test('a bad key or the monthly limit shows one line', async () => {
   let el = await mount(CARD, vi.fn(async () => ({ status: 'badkey' })));
   expect(el.textContent).toContain('PokeInvest key not accepted.');

@@ -21,7 +21,12 @@ async function api(path) {
   }
   if (res.status === 404) return null;
   if (!res.ok) throw new TcgdexError(`Card database error (${res.status})`, { status: res.status });
-  return res.json();
+  try {
+    return await res.json();
+  } catch {
+    // A 200 with an HTML proxy/error page must not surface as an unhandled SyntaxError.
+    throw new TcgdexError(`Card database error (${res.status})`, { status: res.status });
+  }
 }
 
 const img = (base, q) => (base ? `${base}/${q}.webp` : null);

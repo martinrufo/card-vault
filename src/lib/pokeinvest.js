@@ -106,15 +106,22 @@ export async function getPiPrices(ref, { auto = false, now = new Date(), fetchFn
     return { status: 'limit' };
   }
   const fetchedAt = now.toISOString();
+  async function cacheError() {
+    await set(key, { fetchedAt, status: 'error', data: hit?.data, okAt: hit?.data ? hit.okAt ?? hit.fetchedAt : undefined }, cache);
+    return stale;
+  }
   if (res.status === 404) {
     await set(key, { fetchedAt, status: 'none' }, cache);
     return { status: 'none', fetchedAt };
   }
-  if (!res.ok) {
-    await set(key, { fetchedAt, status: 'error', data: hit?.data, okAt: hit?.data ? hit.okAt ?? hit.fetchedAt : undefined }, cache);
-    return stale;
+  if (!res.ok) return cacheError();
+  let raw;
+  try {
+    raw = await res.json();
+  } catch {
+    // A proxy error page can arrive as 200 text/html: treat it like a server error, not a crash.
+    return cacheError();
   }
-  const raw = await res.json();
   // A bare number can also be PokeInvest's own id: only trust the answer if it is the product we asked for.
   if (/^\d+$/.test(key) && raw.tcgplayer_id != null && String(raw.tcgplayer_id) !== key) {
     await set(key, { fetchedAt, status: 'none' }, cache);
@@ -136,7 +143,12 @@ export function gradeOf(data, company, grade) {
 export async function searchPi(q, fetchFn = fetch) {
   const res = await fetchFn(`${API}/api/search?q=${encodeURIComponent(q)}&limit=8`);
   if (!res.ok) return [];
-  const body = await res.json();
+  let body;
+  try {
+    body = await res.json();
+  } catch {
+    return [];
+  }
   return (body.cards || []).map(({ id, name, number, set, type }) => ({ id, name, number, set, type }));
 }
 

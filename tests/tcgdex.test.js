@@ -60,6 +60,13 @@ describe('getCard', () => {
     expect(err.offline).toBe(false);
     expect(err.status).toBe(502);
   });
+  it('throws a non-offline TcgdexError when a 200 body is not JSON', async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('bad body'); } }));
+    const err = await getCard('x').catch((e) => e);
+    expect(err).toBeInstanceOf(TcgdexError);
+    expect(err.offline).toBe(false);
+    expect(err.status).toBe(200);
+  });
 });
 
 describe('findByNumber', () => {

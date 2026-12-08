@@ -84,7 +84,12 @@ export async function render(el, params, deps = {}) {
   async function loadPi() {
     const id = ++piSeq;
     const ref = piRefFor(card, variant, settings.piMatch);
-    const next = ref == null ? { status: 'noref' } : await getPi(ref, { auto: false });
+    let next;
+    try {
+      next = ref == null ? { status: 'noref' } : await getPi(ref, { auto: false });
+    } catch {
+      next = { status: 'offline' };
+    }
     if (id !== piSeq) return;
     pi = next;
     await refresh();
@@ -126,8 +131,9 @@ export async function render(el, params, deps = {}) {
     const others = (data?.graded || [])
       .filter((g) => !(String(g.grader).toUpperCase() === 'PSA' && (g.grade === 9 || g.grade === 10)))
       .sort((a, b) => a.grader.localeCompare(b.grader) || Number(b.grade) - Number(a.grade));
-    const line = PI_LINES[pi.status]
-      ?? (pi.status === 'offline' && data ? `Offline · graded prices from ${shortDate(pi.fetchedAt)}` : null);
+    const line = pi.status === 'offline'
+      ? (data ? `Offline · graded prices from ${shortDate(pi.fetchedAt)}` : "Couldn't reach PokeInvest.")
+      : PI_LINES[pi.status] ?? null;
     const find = pi.status === 'noref' || pi.status === 'none'
       ? h('p', { class: 'muted small', style: { margin: 0 } },
           pi.status === 'none' ? "PokeInvest doesn't list this version by its TCGplayer id. " : '',
