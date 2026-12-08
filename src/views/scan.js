@@ -275,7 +275,8 @@ export function render(el) {
       window.__lastCapture = toCanvas(flat, 1200);
       // Centering may only auto-place the card edges if the photo really was straightened.
       window.__lastCaptureStraightened = !!straightened;
-      const { cands, confidence, read, confirmed } = await recognize(flat, inner);
+      // Read the number even when the picture is sure, so the sheet can say whether it was checked.
+      const { cands, confidence, read, confirmed } = await recognize(flat, inner, { verify: true });
       offProgress();
       window.__lastScan = { ms: Math.round(performance.now() - started), confidence, ids: cands.map((c) => c.id) };
       if (!alive) return;
