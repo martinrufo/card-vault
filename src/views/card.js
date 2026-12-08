@@ -1,17 +1,29 @@
 import { h, toast, usd } from '../ui/dom.js';
 import { loadCard } from '../lib/cards.js';
 import { priceFor, priceVariants, defaultVariant, variantLabel } from '../lib/pricing.js';
-import { addItem, getItem, updateItem, getSettings, needsBackupReminder } from '../lib/store.js';
+import { addItem, getItem, updateItem, getSettings, setSettings, needsBackupReminder } from '../lib/store.js';
+import { getPiPrices, gradeOf, searchPi, API as PI_SITE } from '../lib/pokeinvest.js';
+import { piRefFor, chipValue } from '../lib/graded.js';
 import { itemKey } from '../lib/totals.js';
 import { applyWear } from '../lib/centering.js';
 import { gradingVerdict } from '../lib/verdict.js';
 import { priceSource } from '../ui/price.js';
 
-export async function render(el, params) {
+const shortDate = (d) => (d ? new Date(d.length === 10 ? `${d}T12:00:00Z` : d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null);
+
+const PI_LINES = {
+  nokey: 'Add a free PokeInvest key in Vault settings for graded prices.',
+  badkey: 'PokeInvest key not accepted.',
+  limit: 'PokeInvest monthly limit reached.',
+};
+
+/** @param {{loadCard?: Function, getPiPrices?: Function, searchPi?: Function}} [deps] for tests */
+export async function render(el, params, deps = {}) {
+  const { loadCard: load = loadCard, getPiPrices: getPi = getPiPrices, searchPi: findPi = searchPi } = deps;
   el.append(h('p', { class: 'muted' }, 'Loading card…'));
   let card, stale;
   try {
-    ({ card, stale } = await loadCard(params.id));
+    ({ card, stale } = await load(params.id));
   } catch (e) {
     el.replaceChildren(
       back(),
@@ -24,13 +36,17 @@ export async function render(el, params) {
 
   const variants = priceVariants(card);
   let variant = params.variant && (variants.includes(params.variant) || !variants.length) ? params.variant : defaultVariant(card);
-  const settings = await getSettings();
+  let settings = await getSettings();
+  let pi = { status: 'loading' }; // PokeInvest answer for the current version
+  let piSeq = 0;
   const local = { wear: 'clean', psa10Price: null, psa9Price: null }; // used until the card is in the portfolio
 
   const priceEl = h('div', { class: 'price-big num' });
   const sourceEl = h('div', { class: 'muted small' });
   const ownedEl = h('div', { class: 'small muted' });
   const gradePanel = h('div', { class: 'panel stack' });
+  const chipsEl = h('div', { class: 'chips' });
+  const piEl = h('div', { class: 'stack pi-info' });
 
   const seg = variants.length > 1
     ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Version' },
@@ -41,6 +57,73 @@ export async function render(el, params) {
     variant = v;
     history.replaceState(null, '', `#/card/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(v)}`);
     await refresh();
+    loadPi();
+  }
+
+  async function loadPi() {
+    const id = ++piSeq;
+    const ref = piRefFor(card, variant, settings.piMatch);
+    const next = ref == null ? { status: 'noref' } : await getPi(ref, { auto: false });
+    if (id !== piSeq) return;
+    pi = next;
+    await refresh();
+  }
+
+  function openFinder() {
+    const list = h('div', { class: 'stack' }, h('p', { class: 'muted small' }, 'Searching PokeInvest…'));
+    const sheet = h('div', { class: 'sheet stack', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Find on PokeInvest' },
+      h('h2', { style: { margin: 0 } }, 'Which one is it?'),
+      h('div', { class: 'muted small' }, `${card.name} · ${[card.set?.name, `#${card.number}`].filter(Boolean).join(' · ')}`),
+      list,
+      h('button', { class: 'btn', onclick: () => sheet.remove() }, 'Cancel'));
+    document.body.append(sheet);
+    findPi(`${card.name} ${card.number}`).then((found) => {
+      const cards = found.filter((f) => f.type !== 'sealed');
+      list.replaceChildren(...(cards.length
+        ? cards.map((f) => h('button', { class: 'btn block', style: { justifyContent: 'flex-start', textAlign: 'left' }, onclick: async () => {
+            settings = await setSettings({ piMatch: { ...settings.piMatch, [card.id]: f.id } });
+            sheet.remove();
+            loadPi();
+          } }, [f.name, f.set].filter(Boolean).join(' · ')))
+        : [h('p', { class: 'muted small' }, 'Nothing found on PokeInvest.')]));
+    }).catch(() => list.replaceChildren(h('p', { class: 'error small' }, "Couldn't reach PokeInvest.")));
+  }
+
+  function gradeChip(label, value, inputLabel) {
+    const sub = value.source === 'yours' ? 'Your entry'
+      : value.source === 'PokeInvest' ? ['PokeInvest', `${value.sales} sale${value.sales === 1 ? '' : 's'}`, shortDate(value.date)].filter(Boolean).join(' · ')
+      : null;
+    return h('div', { class: 'chip' },
+      h('div', { class: 'k' }, label),
+      value.usd != null
+        ? [h('div', { class: 'v num' }, usd(value.usd)), h('div', { class: 's' }, sub)]
+        : h('button', { type: 'button', class: 'chip-add', onclick: () => gradePanel.querySelector(`input[aria-label="${inputLabel}"]`)?.focus() }, 'Add price'));
+  }
+
+  function renderPi() {
+    const data = pi.data;
+    const others = (data?.graded || [])
+      .filter((g) => !(String(g.grader).toUpperCase() === 'PSA' && (g.grade === 9 || g.grade === 10)))
+      .sort((a, b) => a.grader.localeCompare(b.grader) || Number(b.grade) - Number(a.grade));
+    const line = PI_LINES[pi.status]
+      ?? (pi.status === 'offline' && data ? `Offline · graded prices from ${shortDate(pi.fetchedAt)}` : null);
+    const find = pi.status === 'noref' || pi.status === 'none'
+      ? h('p', { class: 'muted small', style: { margin: 0 } },
+          pi.status === 'none' ? "PokeInvest doesn't list this version by its TCGplayer id. " : '',
+          h('a', { href: 'javascript:void 0', style: { color: 'var(--accent)' }, onclick: openFinder }, 'Find on PokeInvest'))
+      : null;
+    piEl.replaceChildren(...[
+      line ? h('p', { class: 'muted small', style: { margin: 0 } }, line) : null,
+      find,
+      others.length
+        ? h('div', { class: 'grades' },
+            h('div', { class: 'muted small' }, 'Other grades'),
+            others.map((g) => h('div', { class: 'kv small' },
+              h('span', {}, `${g.grader} ${g.grade}`),
+              h('span', { class: 'num' }, `${usd(g.medianUsd)} · ${g.sales} sale${g.sales === 1 ? '' : 's'}${g.newestDate ? ` · ${shortDate(g.newestDate)}` : ''}`))))
+        : null,
+      data ? h('a', { class: 'small muted', href: PI_SITE, target: '_blank', rel: 'noopener' }, 'Prices by PokeInvest ↗') : null,
+    ].filter(Boolean));
   }
 
   async function refresh() {
@@ -53,6 +136,12 @@ export async function render(el, params) {
     renderGrade(item, p);
   }
 
+  /** The PSA 9 / PSA 10 figures in use: the owner's entry, else PokeInvest. */
+  const graded = (item) => ({
+    psa10: chipValue({ own: item ? item.psa10Price ?? null : local.psa10Price, pi: gradeOf(pi.data, 'PSA', 10) }),
+    psa9: chipValue({ own: item ? item.psa9Price ?? null : local.psa9Price, pi: gradeOf(pi.data, 'PSA', 9) }),
+  });
+
   function renderGrade(item, p) {
     const wear = item?.wear ?? local.wear;
     const psa10Price = item ? item.psa10Price ?? null : local.psa10Price;
@@ -61,7 +150,13 @@ export async function render(el, params) {
     const raw = p ? p.usd : typeof item?.myValue === 'number' ? item.myValue : null;
     const measured = item?.centering?.ceiling ?? null;
     const ceiling = applyWear(measured ?? 10, wear);
-    const v = gradingVerdict({ raw, ceiling, psa10Price, psa9Price, fee: settings.fee });
+    const g = graded(item);
+    const v = gradingVerdict({ raw, ceiling, psa10Price: g.psa10.usd, psa9Price: g.psa9.usd, fee: settings.fee });
+    chipsEl.replaceChildren(
+      h('div', { class: 'chip' }, h('div', { class: 'k' }, 'Raw'), h('div', { class: 'v num' }, p ? usd(p.usd) : '—'), h('div', { class: 's' }, p ? 'TCGplayer' : 'No price')),
+      gradeChip('PSA 9', g.psa9, 'PSA 9 sold price'),
+      gradeChip('PSA 10', g.psa10, 'PSA 10 sold price'));
+    renderPi();
 
     const save = async (patch) => {
       if (item) await updateItem(itemKey(item), patch);
@@ -101,7 +196,7 @@ export async function render(el, params) {
       h('div', { class: 'row', style: { alignItems: 'flex-start' } },
         h('label', { class: 'field', style: { flex: 1 } }, h('span', {}, 'PSA 10 sold price'), priceInput),
         h('label', { class: 'field', style: { flex: 1 } }, h('span', {}, 'PSA 9 sold price'), price9Input)),
-      h('p', { class: 'muted small', style: { margin: 0 } }, 'Optional: what you found on eBay or PriceCharting.'),
+      h('p', { class: 'muted small', style: { margin: 0 } }, 'Optional: what you found on eBay or PriceCharting. Your entry wins over PokeInvest.'),
       h('div', { class: 'links' },
         h('a', { href: `https://www.pricecharting.com/search-products?q=${q}&type=prices`, target: '_blank', rel: 'noopener' }, 'PriceCharting ↗'),
         h('a', { href: `https://www.ebay.com/sch/i.html?_nkw=${qPsa}&LH_Sold=1&LH_Complete=1`, target: '_blank', rel: 'noopener' }, 'eBay sold PSA ↗')),
@@ -120,6 +215,8 @@ export async function render(el, params) {
         h('h1', {}, card.name),
         h('div', { class: 'muted small' }, [card.set?.name, `#${card.number}${card.set?.official ? '/' + card.set.official : ''}`, card.rarity].filter(Boolean).join(' · ')),
         priceEl, sourceEl, ownedEl)),
+    chipsEl,
+    piEl,
     h('div', { class: 'stack', style: { marginTop: '16px' } },
       seg,
       h('div', { class: 'row' },
@@ -136,6 +233,7 @@ export async function render(el, params) {
       gradePanel)
   );
   await refresh();
+  loadPi();
 }
 
 function back() {

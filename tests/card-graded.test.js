@@ -1,0 +1,94 @@
+import 'fake-indexeddb/auto';
+import { test, expect, vi, beforeEach } from 'vitest';
+import { render } from '../src/views/card.js';
+import { _clearAll } from '../src/lib/store.js';
+
+const CARD = {
+  id: 'sv03.5-006', name: 'Charizard ex', number: '006', rarity: 'Double rare', image: null,
+  set: { id: 'sv03.5', name: '151', official: 165 },
+  pricing: { tcgplayer: { updated: '2026-12-07T15:42:21Z', holofoil: { productId: 502558, marketPrice: 7.75 } } },
+};
+const PI = {
+  name: 'Charizard ex #006', setName: '151', pageUrl: 'https://www.pokeinvest.io/card/x',
+  ungraded: { medianUsd: 8.4, sales: 140, windowDays: 30, newestSale: { date: '2026-12-06', usd: 8.1 } },
+  graded: [
+    { grader: 'PSA', grade: 10, medianUsd: 61.5, lowUsd: 52, highUsd: 75, sales: 23, windowDays: 30, newestDate: '2026-11-30' },
+    { grader: 'PSA', grade: 9, medianUsd: 22, lowUsd: 18, highUsd: 27, sales: 41, windowDays: 30, newestDate: '2026-12-04' },
+    { grader: 'CGC', grade: 10, medianUsd: 48, lowUsd: 40, highUsd: 55, sales: 5, windowDays: 60, newestDate: '2026-11-20' },
+  ],
+};
+const flush = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0)); };
+const mount = async (card, getPiPrices, extra = {}) => {
+  const el = document.createElement('div');
+  document.body.replaceChildren(el, Object.assign(document.createElement('div'), { id: 'toast' }));
+  await render(el, { id: card.id }, { loadCard: async () => ({ card, stale: false }), getPiPrices, ...extra });
+  await flush();
+  return el;
+};
+const chip = (el, k) => [...el.querySelectorAll('.chip')].find((c) => c.querySelector('.k')?.textContent === k);
+
+beforeEach(async () => { await _clearAll(); });
+
+test('card shows PSA 10 chip with source, sales and attribution', async () => {
+  const el = await mount(CARD, vi.fn(async () => ({ status: 'ok', data: PI, fetchedAt: '2026-12-07T00:00:00Z' })));
+  expect(chip(el, 'Raw').textContent).toContain('$7.75');
+  expect(chip(el, 'PSA 10').textContent).toContain('$61.50');
+  expect(chip(el, 'PSA 10').textContent).toContain('PokeInvest · 23 sales');
+  expect(chip(el, 'PSA 9').textContent).toContain('$22.00');
+  expect(el.textContent).toContain('CGC 10');
+  const link = [...el.querySelectorAll('a')].find((a) => a.textContent.includes('Prices by PokeInvest'));
+  expect(link.getAttribute('href')).toBe('https://www.pokeinvest.io');
+});
+
+test('the page asks PokeInvest on demand by product id', async () => {
+  const get = vi.fn(async () => ({ status: 'ok', data: PI }));
+  await mount(CARD, get);
+  expect(get).toHaveBeenCalledWith(502558, expect.objectContaining({ auto: false }));
+});
+
+test('card without productId offers search, makes no id call', async () => {
+  const get = vi.fn();
+  const card = { ...CARD, pricing: { tcgplayer: { updated: 'x', holofoil: { marketPrice: 7.75 } } } };
+  const el = await mount(card, get);
+  expect(get).not.toHaveBeenCalled();
+  expect(el.textContent).toContain('Find on PokeInvest');
+});
+
+test('no key shows the add-key line and empty chips invite entry', async () => {
+  const el = await mount(CARD, vi.fn(async () => ({ status: 'nokey' })));
+  expect(el.textContent).toContain('Add a free PokeInvest key in Vault settings for graded prices.');
+  expect(chip(el, 'PSA 10').textContent).toContain('Add price');
+  expect(chip(el, 'PSA 9').textContent).not.toContain('$');
+  expect(el.textContent).not.toContain('null');
+});
+
+test('an owner entry wins over PokeInvest', async () => {
+  const el = await mount(CARD, vi.fn(async () => ({ status: 'ok', data: PI })));
+  const input = el.querySelector('input[aria-label="PSA 10 sold price"]');
+  input.value = '120';
+  input.dispatchEvent(new Event('change'));
+  await flush();
+  expect(chip(el, 'PSA 10').textContent).toContain('$120.00');
+  expect(chip(el, 'PSA 10').textContent).toContain('Your entry');
+});
+
+test('a bad key or the monthly limit shows one line', async () => {
+  let el = await mount(CARD, vi.fn(async () => ({ status: 'badkey' })));
+  expect(el.textContent).toContain('PokeInvest key not accepted.');
+  el = await mount(CARD, vi.fn(async () => ({ status: 'limit' })));
+  expect(el.textContent).toContain('PokeInvest monthly limit reached.');
+});
+
+test('picking a search result remembers the match', async () => {
+  const get = vi.fn(async (ref) => (ref === 'pi_1' ? { status: 'ok', data: PI } : { status: 'none' }));
+  const searchPi = vi.fn(async () => [{ id: 'pi_1', name: 'Charizard ex #006', number: '006', set: '151', type: 'card' }]);
+  const el = await mount(CARD, get, { searchPi });
+  [...el.querySelectorAll('button, a')].find((b) => b.textContent.includes('Find on PokeInvest')).click();
+  await flush();
+  [...document.querySelectorAll('.sheet button')].find((b) => b.textContent.includes('Charizard ex #006')).click();
+  await flush();
+  expect(get).toHaveBeenLastCalledWith('pi_1', expect.anything());
+  const { getSettings } = await import('../src/lib/store.js');
+  expect((await getSettings()).piMatch).toEqual({ 'sv03.5-006': 'pi_1' });
+  expect(chip(el, 'PSA 10').textContent).toContain('$61.50');
+});
