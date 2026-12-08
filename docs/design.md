@@ -1,4 +1,6 @@
-# Card Vault — design
+# Card Vault — design (v1; updated for v2)
+
+> **v2 note:** the app now also matches cards by their picture, offers continuous and slab scanning, and shows PokeInvest graded prices, sealed products and price history charts. The v2 plans are in `docs/superpowers/plans/2026-12-07-v2-scanning.md` and `2026-12-07-v2-prices.md`.
 
 A free, personal, phone-browser web app for Pokémon cards: scan a card to see its price, check its centering to decide whether it's worth grading, and keep a portfolio with a running total value. A free alternative to Collectr for one person's collection.
 
@@ -15,7 +17,7 @@ Success: flipping through a stack, each card is identified and priced in a few s
 - Scan by camera → identify card → show market price.
 - Manual search fallback (name and/or number) always one tap away.
 - Centering tool producing left/right and top/bottom ratios on a photo of the card, with a PSA-style grade ceiling from centering.
-- "Worth grading?" view: raw price, centering result, links to graded sold prices.
+- "Worth grading?" view: raw price, centering result, PokeInvest graded sold prices (optional free key), plus PriceCharting/eBay links.
 - Portfolio: add cards (with quantity, variant, condition note), see per-card and total value, prices refreshed on open.
 - Free to run: no paid APIs, no account, no backend.
 - Works well on a phone in the browser; installable to home screen.
@@ -24,7 +26,7 @@ Success: flipping through a stack, each card is identified and priced in a few s
 - Real grading of surface/corners/edges (a phone photo can't do it reliably). The app shows a centering-based ceiling plus a self-check of condition, clearly labeled as an estimate.
 - Multi-device sync, accounts, sharing.
 - Japanese / non-English cards (TCGdex has some data; out of scope for v1 scanning).
-- Buying/selling, price alerts, price history charts.
+- Buying/selling and price alerts.
 
 ## Anti-goals (failure even if it works)
 - Prices presented with false precision or without the source/date — the total must be trustworthy.
@@ -35,7 +37,7 @@ Success: flipping through a stack, each card is identified and priced in a few s
 ## Constraints
 - Camera (`getUserMedia`) requires HTTPS → must be hosted, not opened as a file.
 - Card data and prices: **TCGdex** (`https://api.tcgdex.net/v2/en/...`), free, no key, CORS `*`, prices include TCGplayer (USD, market/low/mid per variant: normal, holofoil, reverse-holofoil) and Cardmarket (EUR, avg/trend/low, avg7/avg30), updated daily. Verified working 2026-12-07. The pokemontcg.io API was returning 502 and is not used.
-- No free source for graded (PSA/CGC/BGS) prices → link out instead.
+- Graded (PSA/CGC/BGS) sold prices: **PokeInvest** (`https://www.pokeinvest.io`), using the owner's optional free API key; cached on the phone for 7 days and counted against the monthly cap. The owner's own typed values win. PriceCharting/eBay links remain for checking.
 - Data stored on the phone (IndexedDB) only.
 
 ## Approaches considered
@@ -48,7 +50,7 @@ The owner picked A.
 ## How it works
 
 ### Scan → identify
-1. Live camera view with a card-shaped frame overlay; user taps to capture. One card at a time; no auto-capture or batch mode.
+1. Live camera view with a card-shaped frame overlay. One-card mode taps to capture; continuous mode scans automatically when a card is held still and waits until it leaves; slab mode reads a graded label. The picture fingerprint is matched against a build-time index, with the number as confirmation.
 2. Crop to the frame. OCR the bottom strip for the collector number pattern `NNN/NNN` (also promo-style like `SWSH123`, `SV045`, `TG12/TG30`), and the top strip for the name.
 3. Lookup: query TCGdex by `localId` (number); filter candidates whose set's official card count matches the denominator (e.g. `/189`); if a name was read, fuzzy-match it. 
 4. Show the best match **with its card image** next to the captured photo, plus other candidates in a strip, so the user confirms or taps the right one. Never silently add.
@@ -58,7 +60,8 @@ The owner picked A.
 - Card image, name, set, number, rarity.
 - Variant picker (normal / holo / reverse holo — from TCGdex variants) since price differs by variant.
 - Price: TCGplayer market price (USD) for the selected variant. Always show source and "updated" date. If TCGplayer has no market price, fall back to TCGplayer mid; if none, the card is **unpriced**.
-- Buttons: **Add to portfolio**, **Check centering**, **Graded prices** (links out).
+- Buttons: **Add to Vault**, **Check centering**, and a **Find on PokeInvest** fallback; graded prices appear as Raw / PSA 9 / PSA 10 chips (PokeInvest when a key is set, else the owner's values).
+- Price history chart for the selected version (1W / 1M / 3M / 1Y / All) from the daily data files, with a sources cross-check (PokeInvest sold, Cardmarket) when available.
 
 ### Centering
 - Take or reuse a photo of the card, straight on.
@@ -70,16 +73,16 @@ The owner picked A.
 ### Worth grading?
 On the card detail after centering:
 - Raw price, centering ceiling, and a short condition self-check (corners, edges, surface: clean / minor / visible wear) that can lower the estimate.
-- Links to graded sold prices for this card: PriceCharting search and eBay sold-listings search (e.g. "<name> <number> PSA 10"), opened in a new tab.
+- Graded sold prices for this card: PokeInvest medians and sale counts for each grade, plus PriceCharting and eBay sold-listings links (e.g. "<name> <number> PSA 10"), opened in a new tab.
 - Optional field to type in a graded price the owner found (e.g. PSA 10 sold price); stored on the card.
 - Condition self-check lowers the centering ceiling: minor wear −1 grade, visible wear −2 *(builder's call, adjustable)*.
 - A simple verdict line based on raw price, adjusted ceiling, typed graded price (if any) and the fee — e.g. "Centering allows a 10; raw is $4 — grading likely not worth the fee" — with the grading-fee threshold as a setting (default ~$25). Wording should make clear it's a rule of thumb.
 
 ### Portfolio
-- List of owned cards: thumbnail, name, set/number, variant, qty, current price, line value, centering badge if measured.
+- List of owned cards: thumbnail, name, set/number, variant, qty, current price, line value, centering badge if measured. Graded slabs count at their graded price; sealed products are priced from the sealed catalog.
 - Header: total value, card count, "prices as of" time. Unpriced cards are excluded from the total and called out ("3 cards unpriced"), never counted as $0.
 - Sort by value / recently added / set; search within.
-- Prices refresh from TCGdex when the portfolio opens (cached for the day).
+- Prices refresh from TCGdex when the portfolio opens (cached for the day); graded entries refresh at most weekly.
 - Edit qty/variant/notes, delete.
 - Export / import JSON (backup since data lives only on the phone).
 
