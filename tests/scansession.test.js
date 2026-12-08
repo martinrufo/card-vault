@@ -19,3 +19,19 @@ describe('scan session', () => {
     expect(s.undo('zzz')).toBeNull();
   });
 });
+
+describe('repeat guard', () => {
+  it('flags the same card added moments ago', () => {
+    const s = createSession();
+    s.add({ ...e('a|normal', 1), at: 1000 });
+    expect(s.isRepeat('a', 3000)).toBe(true);
+    expect(s.isRepeat('b', 3000)).toBe(false);
+    expect(s.isRepeat('a', 7000)).toBe(false);
+  });
+  it('forgets the guard once the card has been taken away', () => {
+    const s = createSession();
+    s.add({ ...e('a|normal', 1), at: 1000 });
+    s.cardLeft();
+    expect(s.isRepeat('a', 2000)).toBe(false);
+  });
+});

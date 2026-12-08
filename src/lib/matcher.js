@@ -52,18 +52,20 @@ const unique = (ids) => [...new Set(ids)];
 
 /**
  * @param {{matches: Array<{id: string, score: number}>, ocrIds?: string[]}} input
- * @returns {{ids: string[], confidence: 'high'|'medium'|'low'}}
+ * confirmed: the printed number agrees with the picture. Only a confirmed match may be added without a tap:
+ * a reprint with identical art in a set newer than the index looks "high" by picture alone.
+ * @returns {{ids: string[], confidence: 'high'|'medium'|'low', confirmed: boolean}}
  */
 export function decide({ matches = [], ocrIds = [] }, thresholds = DEFAULT_THRESHOLDS) {
   const picture = matches.map((m) => m.id);
   const top = matches[0];
-  if (top && ocrIds.includes(top.id)) return { ids: unique([top.id, ...ocrIds, ...picture]), confidence: 'high' };
+  if (top && ocrIds.includes(top.id)) return { ids: unique([top.id, ...ocrIds, ...picture]), confidence: 'high', confirmed: true };
 
   const margin = top ? top.score - (matches[1]?.score ?? 0) : 0;
   const strong = top && top.score >= thresholds.high && margin >= thresholds.margin;
   // The number read wins any disagreement: the picture can't know cards newer than the index.
-  if (ocrIds.length) return { ids: unique([...ocrIds, ...picture]), confidence: 'medium' };
-  if (strong) return { ids: picture, confidence: 'high' };
+  if (ocrIds.length) return { ids: unique([...ocrIds, ...picture]), confidence: 'medium', confirmed: false };
+  if (strong) return { ids: picture, confidence: 'high', confirmed: false };
   // A weak picture alone is still worth offering, but only as suggestions to pick from.
-  return { ids: picture, confidence: 'low' };
+  return { ids: picture, confidence: 'low', confirmed: false };
 }

@@ -21,3 +21,17 @@ describe('card index', () => {
     expect(() => unpackIndex(json, new ArrayBuffer(216))).toThrow(Error);
   });
 });
+
+describe('card index consistency', () => {
+  it('rejects a bin from a different build with the same card count', () => {
+    const a = packIndex([{ id: 'a', fp: row(1) }, { id: 'b', fp: row(2) }]);
+    const b = packIndex([{ id: 'a', fp: row(5) }, { id: 'b', fp: row(6) }]);
+    expect(typeof a.json.sum).toBe('string');
+    expect(() => unpackIndex(a.json, b.bin.buffer)).toThrow(/different build/);
+  });
+  it('still reads an index written before checksums', () => {
+    const { json, bin } = packIndex([{ id: 'a', fp: row(1) }]);
+    delete json.sum;
+    expect(unpackIndex(json, bin.buffer).size).toBe(1);
+  });
+});

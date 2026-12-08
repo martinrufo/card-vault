@@ -70,8 +70,8 @@ self.addEventListener('fetch', (e) => {
       caches.open(CACHE).then(async (c) => {
         const hit = await c.match(e.request);
         const refresh = fetch(e.request)
-          .then((res) => {
-            if (res.ok) c.put(e.request, res.clone());
+          .then(async (res) => {
+            if (res.ok) await c.put(e.request, res.clone());
             return res;
           })
           .catch(() => hit || Response.error());

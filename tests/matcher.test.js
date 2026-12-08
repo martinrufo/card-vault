@@ -24,17 +24,19 @@ describe('matcher', () => {
   });
   it('is high when picture and number agree', () =>
     expect(decide({ matches: topMatches(idx, query(42)), ocrIds: ['c42', 'c7'] }).confidence).toBe('high'));
-  it('is high on a strong, clear picture alone', () => {
+  it('is high on a strong, clear picture alone, but not confirmed by the number', () => {
     const r = decide({ matches: [{ id: 'c1', score: 0.95 }, { id: 'c2', score: 0.7 }], ocrIds: [] });
-    expect(r).toEqual({ ids: ['c1', 'c2'], confidence: 'high' });
+    expect(r).toEqual({ ids: ['c1', 'c2'], confidence: 'high', confirmed: false });
   });
+  it('is confirmed only when the number agrees with the picture', () =>
+    expect(decide({ matches: topMatches(idx, query(42)), ocrIds: ['c42'] }).confirmed).toBe(true));
   it('is not high when the top two are too close', () => {
     const r = decide({ matches: [{ id: 'c1', score: 0.95 }, { id: 'c2', score: 0.93 }], ocrIds: [] });
     expect(r.confidence).not.toBe('high');
   });
   it('prefers the number when the picture is unsure and disagrees', () => {
     const r = decide({ matches: [{ id: 'c1', score: 0.6 }, { id: 'c2', score: 0.58 }], ocrIds: ['c9'] });
-    expect(r).toEqual({ ids: ['c9', 'c1', 'c2'], confidence: 'medium' });
+    expect(r).toEqual({ ids: ['c9', 'c1', 'c2'], confidence: 'medium', confirmed: false });
   });
   it('never claims high for a card missing from the index', () => {
     const r = decide({ matches: [{ id: 'c1', score: 0.7 }, { id: 'c2', score: 0.69 }], ocrIds: ['new-set-1'] });
@@ -43,9 +45,9 @@ describe('matcher', () => {
   });
   it('offers a weak picture as low-confidence suggestions', () => {
     const r = decide({ matches: [{ id: 'c1', score: 0.6 }, { id: 'c2', score: 0.58 }], ocrIds: [] });
-    expect(r).toEqual({ ids: ['c1', 'c2'], confidence: 'low' });
+    expect(r).toEqual({ ids: ['c1', 'c2'], confidence: 'low', confirmed: false });
   });
-  it('is low with nothing to go on', () => expect(decide({ matches: [], ocrIds: [] })).toEqual({ ids: [], confidence: 'low' }));
+  it('is low with nothing to go on', () => expect(decide({ matches: [], ocrIds: [] })).toEqual({ ids: [], confidence: 'low', confirmed: false }));
   it('keeps auto-add off until calibrated', () => {
     expect(AUTO_ADD_ENABLED).toBe(false);
     expect(DEFAULT_THRESHOLDS).toEqual({ high: 0.85, margin: 0.06 });

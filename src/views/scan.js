@@ -59,9 +59,11 @@ async function cardsByNumber(read) {
  * Identify the card in a photo: artwork fingerprint first, the printed number as confirmation.
  * @param {HTMLCanvasElement} flat  the straightened card, or the plain crop if straightening failed
  * @param {HTMLCanvasElement} inner the plain frame crop
+ * @param {{hints?: object[], verify?: boolean}} [opts] hints: cards already known to carry this number
+ *   (a slab label); verify: read the number even when the picture alone is sure (needed to add without a tap)
  * @returns {Promise<{cands: object[], confidence: 'high'|'medium'|'low', read: object, picture: {id: string, score: number, margin: number}|null}>}
  */
-export async function recognize(flat, inner) {
+export async function recognize(flat, inner, { hints = [], verify = false } = {}) {
   const index = await loadIndex();
   let matches = [];
   if (index) {
@@ -73,16 +75,17 @@ export async function recognize(flat, inner) {
     }
   }
 
-  let decision = decide({ matches, ocrIds: [] });
+  let decision = decide({ matches, ocrIds: hints.map((c) => c.id) });
   let read = {};
   let byNumber = [];
-  if (decision.confidence !== 'high') {
+  if (decision.confidence !== 'high' || (verify && !decision.confirmed)) {
     read = await readText(flat, inner);
     byNumber = await cardsByNumber(read);
-    decision = decide({ matches, ocrIds: byNumber.map((c) => c.id), read });
+    const ocrIds = [...new Set([...hints, ...byNumber].map((c) => c.id))];
+    decision = decide({ matches, ocrIds, read });
   }
 
-  const known = new Map(byNumber.map((c) => [c.id, c]));
+  const known = new Map([...hints, ...byNumber].map((c) => [c.id, c]));
   const ids = decision.ids.slice(0, MAX_CANDS);
   // Today's saved copy first (works offline for cards already looked at), then the card database.
   const fetchCard = async (id) =>
@@ -93,7 +96,7 @@ export async function recognize(flat, inner) {
   // Without a picture index (offline, first load failed) fall back to v1's look-alike tie-break.
   if (!index && cands.length > 1) cands = reorderByLook(cands, await lookScores(flat, cands));
   const picture = matches[0] ? { id: matches[0].id, score: matches[0].score, margin: matches[0].score - (matches[1]?.score ?? 0) } : null;
-  return { cands, confidence: decision.confidence, read, picture };
+  return { cands, confidence: decision.confidence, confirmed: decision.confirmed, read, picture };
 }
 
 export function render(el) {
@@ -192,6 +195,11 @@ export function render(el) {
     busy = false;
     controls.hidden = false;
     setStatus(cameraMsg || (mode === 'slab' ? SLAB_READY : READY));
+    ensureCamera();
+  }
+
+  // The phone may have locked while a sheet was up, which ends the camera track.
+  function ensureCamera() {
     if (!stream || stream.getVideoTracks().every((t) => t.readyState === 'ended')) restartCamera();
   }
 
@@ -375,7 +383,10 @@ export function render(el) {
     const thumb = frameThumb(raw);
     const state = detector.push(thumb);
     // 'waiting' keeps the last message ("Furret · added") up until the card is taken away.
-    if (state === 'moving') setStatus(HOLD);
+    if (state === 'moving') {
+      setStatus(HOLD);
+      session.cardLeft();
+    }
     if (state === 'steady') scanHeld(raw, fed ? raw : cropFraction(raw, MARGIN), thumb);
   }
 
@@ -385,12 +396,17 @@ export function render(el) {
     try {
       const straightened = await straighten(raw);
       const flat = straightened || inner;
-      const r = await recognize(flat, inner);
+      const r = await recognize(flat, inner, { verify: AUTO_ADD_ENABLED });
       if (!alive || mode !== 'continuous') return;
       // A weak guess is usually no card at all (the table, a hand): don't interrupt with a sheet.
       if (import.meta.env.DEV) window.__lastScan = { confidence: r.confidence, ids: r.cands.map((c) => c.id) };
       if (!r.cands.length || r.confidence === 'low') {
         setStatus("Couldn't read it · move it and try again");
+        return done(thumb);
+      }
+      // Still the card just added (a nudge, not a new card): don't offer it again.
+      if (session.isRepeat(r.cands[0].id)) {
+        setStatus(`${r.cands[0].name} · already added`, true);
         return done(thumb);
       }
       choose(r.cands[0], r, flat, thumb);
@@ -406,7 +422,10 @@ export function render(el) {
     sheet?.remove();
     sheet = null;
     busy = false;
-    detector.accept(thumb);
+    // Remember the frame as it is now, not as it was when the scan began: the hand drifts while a sheet is up.
+    const fed = feed();
+    detector.accept(fed || video.videoWidth > 0 ? frameThumb(fed || captureFrame(video, frame)) : thumb);
+    ensureCamera();
   }
 
   function choose(card, r, flat, thumb) {
@@ -414,7 +433,8 @@ export function render(el) {
     // A card sold in more than one version (normal / reverse holo): the picture can't tell which, so ask.
     if (priced.length > 1) return askVersion(card, r, flat, thumb, priced);
     const variant = priced[0] || defaultVariant(card);
-    if (r.confidence === 'high' && AUTO_ADD_ENABLED) {
+    // Without a tap only when the printed number agrees: identical-art reprints fool the picture alone.
+    if (r.confirmed && AUTO_ADD_ENABLED) {
       done(thumb);
       return addFromScan(card, variant);
     }
@@ -467,7 +487,7 @@ export function render(el) {
   async function addFromScan(card, variant) {
     await addItem(card, variant);
     const key = itemKey({ cardId: card.id, variant });
-    session.add({ key, cardId: card.id, name: card.name, variant, usd: priceFor(card, variant)?.usd ?? null, thumb: card.thumb ?? null });
+    session.add({ key, cardId: card.id, name: card.name, variant, usd: priceFor(card, variant)?.usd ?? null, thumb: card.thumb ?? null, at: Date.now() });
     renderTray();
     setStatus(`${card.name} · added`, true);
     clearTimeout(undoTimer);
@@ -512,7 +532,7 @@ export function render(el) {
           h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Undo ${e.name}`, onclick: async () => { await undoAdd(e.key); openReview(); } }, 'Undo'),
           // Change: take this add back and look the card up by hand.
           h('button', { type: 'button', class: 'btn ghost', 'aria-label': `Change ${e.name}`, onclick: async () => { await undoAdd(e.key); location.hash = `#/search?q=${encodeURIComponent(e.name)}`; } }, 'Change')))),
-      h('button', { class: 'btn primary block', onclick: () => { sheet?.remove(); sheet = null; } }, 'Keep scanning'),
+      h('button', { class: 'btn primary block', onclick: () => { sheet?.remove(); sheet = null; ensureCamera(); } }, 'Keep scanning'),
       h('a', { class: 'btn ghost block', href: '#/vault' }, 'Open Vault'));
   }
 
@@ -524,17 +544,18 @@ export function render(el) {
       win.width = Math.round(slab.width * (x1 - x0));
       win.height = Math.round(slab.height * (y1 - y0));
       win.getContext('2d').drawImage(slab, slab.width * x0, slab.height * y0, win.width, win.height, 0, 0, win.width, win.height);
-      const straightened = await straighten(win);
-      const [rec, labelText] = await Promise.all([recognize(straightened || win, win), readLabel(slab)]);
-      offProgress();
+      const [straightened, labelText] = await Promise.all([straighten(win), readLabel(slab)]);
       const label = parseSlabLabel(labelText);
-      let cands = rec.cands;
-      // The card's own number is behind plastic and often unreadable; the label prints it too.
-      if (!cands.length && label.number) cands = await findByNumber(label.number, null, label.name).catch(() => []);
+      // The card's own number is behind plastic and often unreadable; the label prints it clearly.
+      // Cards with that number confirm the picture, or outrank it when the picture is unsure.
+      const hints = label.number ? await findByNumber(label.number, null, label.name).catch(() => []) : [];
+      const rec = await recognize(straightened || win, win, { hints });
+      offProgress();
+      const cands = rec.cands;
       window.__lastScan = { ms: Math.round(performance.now() - started), confidence: rec.confidence, ids: cands.map((c) => c.id), label };
       if (!alive) return;
       if (!cands.length) return showMiss({ name: label.name });
-      showSlab(straightened || win, cands, label);
+      showSlab(straightened || win, cands, label, rec.confidence);
     } catch (e) {
       offProgress();
       if (!alive) return;
@@ -545,7 +566,7 @@ export function render(el) {
     }
   }
 
-  function showSlab(photo, cands, label) {
+  function showSlab(photo, cands, label, confidence) {
     let pick = cands[0];
     const chipSelect = (labelText, options, value, fmt = String) => {
       const sel = h('select', { class: 'chip-select', 'aria-label': labelText },
@@ -596,6 +617,7 @@ export function render(el) {
     update();
     setStatus(`${pick.name} · ${label.grade != null ? `${label.company || 'PSA'} ${label.grade}` : 'set the grade'}`, true);
     showSheet(
+      confidence === 'low' ? h('div', { class: 'muted small' }, 'Best guess from the picture. Check it, or pick another.') : null,
       h('div', { class: 'match' },
         h('div', {}, toCanvas(photo, 600), h('div', { class: 'muted small', style: { textAlign: 'center', marginTop: '4px' } }, 'Your slab')),
         h('div', {}, matchImg, h('div', { class: 'muted small', style: { textAlign: 'center', marginTop: '4px' } }, 'Best match'))),
