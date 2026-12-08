@@ -96,7 +96,9 @@ export async function changeVariant(key, variant) {
   if (!old || old.variant === variant) return old;
   const newKey = itemKey({ ...old, variant });
   const existing = await getItem(newKey);
-  const next = existing ? { ...existing, qty: existing.qty + old.qty } : { ...old, variant };
+  // Existing entries win when both have a field; fields only the old entry has (notes, myValue,
+  // prices, centering, wear) come along instead of being silently dropped.
+  const next = existing ? { ...old, ...existing, qty: existing.qty + old.qty } : { ...old, variant };
   await set(newKey, next, items);
   await del(key, items);
   return next;

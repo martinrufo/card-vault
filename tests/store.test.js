@@ -71,6 +71,19 @@ describe('changeVariant', () => {
     expect(merged.qty).toBe(3);
     expect(await listItems()).toHaveLength(1);
   });
+  it('keeps notes, values, wear and centering when merging into an existing version', async () => {
+    await addItem(card(), 'normal');
+    const centering = { front: { lr: [55, 45], tb: [50, 50] }, ceiling: 9, wear: 'minor', thumb: 'data:image/jpeg;base64,x' };
+    await updateItem('swsh3-136|normal', {
+      notes: 'binder 2', myValue: 3, psa10Price: 40, psa9Price: 20, wear: 'minor', centering,
+    });
+    await addItem(card(), 'reverse-holofoil');
+    const merged = await changeVariant('swsh3-136|normal', 'reverse-holofoil');
+    expect(merged).toMatchObject({
+      variant: 'reverse-holofoil', qty: 2, notes: 'binder 2', myValue: 3,
+      psa10Price: 40, psa9Price: 20, wear: 'minor', centering,
+    });
+  });
 });
 
 describe('settings', () => {
