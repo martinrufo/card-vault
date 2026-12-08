@@ -71,6 +71,8 @@ export async function recognize(flat, inner, { hints = [], verify = false } = {}
       const px = cardPixels(v);
       const m = topMatches(index, fingerprint(px.data, px.width, px.height), MAX_CANDS);
       if (m.length && (!matches.length || m[0].score > matches[0].score)) matches = m;
+      // A near-perfect hit won't be beaten by a smaller crop; skip the rest of the fallback search.
+      if (m.length && m[0].score >= 0.95) break;
     }
   }
 
