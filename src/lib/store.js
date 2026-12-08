@@ -6,7 +6,7 @@ const items = createStore('card-vault-items', 'items');
 const settings = createStore('card-vault-settings', 'settings');
 const cards = createStore('card-vault-cards', 'cards');
 
-const DEFAULT_SETTINGS = { fee: 25, lastExportAt: null };
+const DEFAULT_SETTINGS = { fee: 25, lastExportAt: null, piKey: null, piKeyBad: false, piUsage: { month: null, n: 0 }, piMatch: {} };
 const DAY = 24 * 3600 * 1000;
 
 /**

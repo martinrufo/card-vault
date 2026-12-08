@@ -4,6 +4,7 @@ import { loadCard } from '../lib/cards.js';
 import { priceFor, priceVariants, variantLabel } from '../lib/pricing.js';
 import { portfolioTotals, itemKey, gradeLabel, isSealedItem } from '../lib/totals.js';
 import { loadSealed, sealedById, catalogTime } from '../lib/pricedata.js';
+import { setPiKey, piUsage, API as PI_SITE } from '../lib/pokeinvest.js';
 import { isStandalone, isIOS, storageProtected } from '../lib/platform.js';
 
 const CONCURRENCY = 5;
@@ -53,9 +54,33 @@ export async function render(el) {
         ? 'Storage: Safari may clear it after 7 days without a visit. Add to Home Screen to keep it.'
         : 'Storage: the browser may clear it if space runs low. Keep backups.';
   });
+  // PokeInvest key: free, for graded prices. Stays on this phone (not in backups).
+  const piInput = h('input', { class: 'input', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: settings.piKey ? 'Key saved' : 'Paste your key', 'aria-label': 'PokeInvest key' });
+  const piLine = h('p', { class: 'muted small', style: { margin: 0 } });
+  const paintPi = async () => {
+    const { used, cap } = await piUsage();
+    piLine.replaceChildren(
+      settings.piKeyBad ? h('span', { class: 'error' }, 'Key not accepted. Check it and save again. ') : null,
+      settings.piKey ? `Used ${used} of ${cap.toLocaleString('en-US')} this month. ` : 'Without a key, graded prices are the ones you type in. ',
+      h('a', { href: `${PI_SITE}/data-api`, target: '_blank', rel: 'noopener' }, 'Get a free key ↗'),
+      ' · ',
+      h('a', { href: PI_SITE, target: '_blank', rel: 'noopener' }, 'Prices by PokeInvest'));
+  };
+  const savePi = async () => {
+    await setPiKey(piInput.value);
+    settings = await getSettings();
+    piInput.value = '';
+    piInput.placeholder = settings.piKey ? 'Key saved' : 'Paste your key';
+    toast(settings.piKey ? 'PokeInvest key saved' : 'PokeInvest key removed');
+    paintPi();
+  };
+  paintPi();
   const settingsPanel = h('div', { class: 'panel stack', style: { marginTop: '24px' } },
     h('h2', {}, 'Settings & backup'),
     h('label', { class: 'field' }, h('span', {}, 'Grading fee per card ($)'), feeInput),
+    h('label', { class: 'field' }, h('span', {}, 'PokeInvest key (free, for graded prices)'),
+      h('div', { class: 'row' }, piInput, h('button', { class: 'btn', type: 'button', onclick: savePi }, 'Save'))),
+    piLine,
     h('p', { class: 'muted small', style: { margin: 0 } }, 'Your Vault is saved only on this phone. Export a backup now and then.'),
     storageLine,
     h('div', { class: 'row' },

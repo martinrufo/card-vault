@@ -75,7 +75,7 @@ describe('changeVariant', () => {
 
 describe('settings', () => {
   it('defaults the grading fee to $25', async () => {
-    expect(await getSettings()).toEqual({ fee: 25, lastExportAt: null });
+    expect(await getSettings()).toEqual({ fee: 25, lastExportAt: null, piKey: null, piKeyBad: false, piUsage: { month: null, n: 0 }, piMatch: {} });
     await setSettings({ fee: 30 });
     expect((await getSettings()).fee).toBe(30);
   });
