@@ -227,10 +227,12 @@ export async function render(el, params, deps = {}) {
 
     gradePanel.replaceChildren(
       h('h2', {}, 'Worth grading?'),
-      h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'Centering'),
+      h('div', { class: 'kv', style: { gap: '12px', alignItems: 'baseline' } }, h('span', { class: 'muted' }, 'Centering'),
         measured
-          ? h('span', {}, `${centering.front.lr.join('/')} · ${centering.front.tb.join('/')} → max PSA ${measured}${check ? ' · Not saved' : ''} `,
-              h('a', { href: centerHref(), style: { color: 'var(--accent)' } }, 'Re-measure'))
+          ? h('div', { style: { textAlign: 'right' } },
+              h('div', { style: { fontWeight: 700 } }, `max PSA ${measured}${check ? ' · Not saved' : ''}`),
+              h('div', { class: 'muted small' }, `${centering.front.lr.join('/')} · ${centering.front.tb.join('/')} · `,
+                h('a', { href: centerHref(), style: { color: 'var(--accent)' } }, 'Re-measure')))
           : h('a', { href: centerHref(), style: { color: 'var(--accent)', fontWeight: 700 } }, 'Measure centering')),
       h('label', { class: 'field' }, h('span', {}, 'Condition (corners, edges, surface)'), wearSel),
       h('div', { class: 'row', style: { alignItems: 'flex-start' } },
