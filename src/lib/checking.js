@@ -15,6 +15,11 @@ export function clearChecking(cardId, variant) {
   checks.delete(itemKey({ cardId, variant }));
 }
 
+/** Forget every version's check for a card: a fresh scan means a different physical copy. */
+export function clearCardChecks(cardId) {
+  for (const key of checks.keys()) if (key.startsWith(`${cardId}|`)) checks.delete(key);
+}
+
 /** Test-only: forget every check. */
 export function _reset() {
   checks.clear();

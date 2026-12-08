@@ -17,6 +17,7 @@ import { addItem, getItem, adjustQty, removeItem, getCachedCard } from '../lib/s
 import { itemKey } from '../lib/totals.js';
 import { parseSlabLabel } from '../lib/slab.js';
 import { createSlabEntry } from '../ui/slabentry.js';
+import { clearCardChecks } from '../lib/checking.js';
 
 const MARGIN = 0.06 / 1.12; // captureFrame adds 6% around the frame on each side
 // When the card outline wasn't found, the card is somewhere in the middle at an unknown size:
@@ -335,6 +336,11 @@ export function render(el) {
     }
     update();
 
+    // This photo is a new physical copy: an unsaved check from an earlier scan of the same card no longer applies.
+    const pickForCard = () => {
+      window.__lastCaptureFor = pick.id;
+      clearCardChecks(pick.id);
+    };
     const searchQ = [read.name || pick.name, read.number && read.total ? `${read.number}/${read.total}` : read.number].filter(Boolean).join(' ');
     showSheet(
       confidence === 'low'
@@ -348,10 +354,10 @@ export function render(el) {
       label,
       strip ? h('div', {}, h('div', { class: 'muted small', style: { marginBottom: '6px' } }, 'Not it? Pick another:'), strip) : null,
       h('div', { class: 'row' },
-        h('button', { class: 'btn primary', onclick: () => { window.__lastCaptureFor = pick.id; location.hash = `#/card/${encodeURIComponent(pick.id)}`; } },
+        h('button', { class: 'btn primary', onclick: () => { pickForCard(); location.hash = `#/card/${encodeURIComponent(pick.id)}`; } },
           icon('check', { size: 18 }), 'This is it'),
         // Straight to centering on this photo: for your own card or one you're thinking of buying.
-        h('button', { class: 'btn', onclick: () => { window.__lastCaptureFor = pick.id; location.hash = `#/center/${encodeURIComponent(pick.id)}`; } },
+        h('button', { class: 'btn', onclick: () => { pickForCard(); location.hash = `#/center/${encodeURIComponent(pick.id)}`; } },
           'Check centering')),
       h('div', { class: 'row' },
         h('a', { class: 'btn ghost', href: `#/search?q=${encodeURIComponent(searchQ)}` }, 'Search instead'),

@@ -27,6 +27,7 @@ vi.mock('../src/lib/tcgdex.js', async (orig) => ({
 }));
 
 const { render } = await import('../src/views/scan.js');
+const { setChecking, getChecking } = await import('../src/lib/checking.js');
 
 class FakeImage {
   set src(_) { queueMicrotask(() => this.onload?.()); }
@@ -75,4 +76,18 @@ describe('match sheet', () => {
     expect(location.hash).toBe('#/center/swsh3-136');
     expect(window.__lastCaptureFor).toBe('swsh3-136');
   });
+});
+
+describe('a new scan of the same card', () => {
+  for (const button of ['This is it', 'Check centering']) {
+    it(`drops an old unsaved check when you tap ${button}`, async () => {
+      setChecking('swsh3-136', 'normal', { ceiling: 7 });
+      setChecking('swsh4-1', 'normal', { ceiling: 9 });
+      ocr.read = { number: '136', total: '189', name: 'Furret' };
+      await scanPhoto();
+      [...document.querySelectorAll('.sheet button')].find((b) => b.textContent.includes(button)).click();
+      expect(getChecking('swsh3-136', 'normal')).toBeNull();
+      expect(getChecking('swsh4-1', 'normal')).toEqual({ ceiling: 9 });
+    });
+  }
 });
