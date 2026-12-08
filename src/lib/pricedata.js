@@ -39,6 +39,9 @@ export function searchSealed(catalog, q, limit = 60) {
   return hits.slice(0, limit);
 }
 
+/** The catalog's date as a time (tcgcsv updates about 20:00 UTC), so it shows as that day everywhere. */
+export const catalogTime = (catalog) => (catalog?.updated ? `${catalog.updated}T20:00:00Z` : null);
+
 export function sealedById(catalog, id) {
   return catalog?.items.find((it) => it.id === Number(id)) ?? null;
 }

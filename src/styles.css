@@ -339,3 +339,7 @@ label.field > span { display: block; font-size: 13px; color: var(--muted); margi
 table.acc { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 12px; }
 table.acc th, table.acc td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); word-break: break-all; }
 table.acc tr.bad td { color: var(--bad); }
+
+/* Sealed product: box art is square-ish, unlike a card. */
+.tile.sealed img, .sealed-hero img { aspect-ratio: 1; object-fit: contain; background: var(--surface-2); }
+.sealed-hero .ph { aspect-ratio: 1; background: var(--surface-2); border-radius: 10px; }

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   listItems, addItem, updateItem, removeItem, changeVariant, adjustQty, getSettings, setSettings,
-  exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard, putCachedCard, ImportError, _clearAll,
+  exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard, putCachedCard, ImportError, _clearAll, addSealed, getItem,
 } from '../src/lib/store.js';
 
 const card = (id = 'swsh3-136') => ({
@@ -171,5 +171,23 @@ describe('graded entries', () => {
     const again = await addItem(card(), 'normal');
     expect(again.qty).toBe(3);
     expect(await listItems()).toHaveLength(1);
+  });
+});
+
+describe('sealed entries', () => {
+  it('addSealed adds and bumps qty under tcgp key', async () => {
+    const s = { id: 517045, name: '151 Booster Bundle', set: 'SV: Scarlet & Violet 151', image: 'https://x.jpg' };
+    await addSealed(s);
+    const it = await addSealed(s);
+    expect(it).toMatchObject({ kind: 'sealed', productId: 517045, cardId: 'tcgp-517045', variant: 'sealed', qty: 2, thumb: 'https://x.jpg', setName: 'SV: Scarlet & Violet 151', number: '' });
+    expect(await getItem('tcgp-517045|sealed')).toMatchObject({ qty: 2 });
+  });
+
+  it('backup round-trips sealed entries', async () => {
+    await addSealed({ id: 1, name: 'ETB', set: 'S', image: null });
+    const text = await exportJSON();
+    await _clearAll();
+    await importJSON(text);
+    expect(await getItem('tcgp-1|sealed')).toMatchObject({ kind: 'sealed', productId: 1, qty: 1, name: 'ETB' });
   });
 });

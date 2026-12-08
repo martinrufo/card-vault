@@ -56,6 +56,27 @@ export async function addItem(card, variant, grade = null) {
   return result;
 }
 
+/**
+ * Add a sealed product from the sealed catalog; the same product bumps the quantity.
+ * Sealed entries keep v1's cardId/variant fields (cardId 'tcgp-<productId>', variant 'sealed') so backups stay valid.
+ * @param {{id: number, name: string, set: string, image: string|null}} product
+ */
+export async function addSealed(product) {
+  const entry = { kind: 'sealed', productId: product.id, cardId: `tcgp-${product.id}`, variant: 'sealed' };
+  let result;
+  await update(
+    itemKey(entry),
+    (old) => {
+      result = old
+        ? { ...old, qty: old.qty + 1 }
+        : { ...entry, qty: 1, name: product.name, setName: product.set ?? null, number: '', thumb: product.image ?? null, addedAt: new Date().toISOString() };
+      return result;
+    },
+    items
+  );
+  return result;
+}
+
 export async function updateItem(key, patch) {
   let result = null;
   await update(key, (old) => (old ? (result = { ...old, ...patch }) : undefined), items);

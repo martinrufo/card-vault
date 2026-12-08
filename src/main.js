@@ -11,6 +11,7 @@ const views = {
   card: () => import('./views/card.js'),
   center: () => import('./views/center.js'),
   vault: () => import('./views/portfolio.js'),
+  sealed: () => import('./views/sealed.js'),
 };
 if (import.meta.env.DEV) views.dev = () => import('./views/accuracy.js');
 
@@ -28,7 +29,7 @@ async function render() {
   if (typeof cleanup === 'function') cleanup();
   cleanup = null;
 
-  const tab = view === 'card' || view === 'center' || view === 'dev' ? null : view;
+  const tab = view === 'card' || view === 'center' || view === 'sealed' || view === 'dev' ? null : view;
   document.querySelectorAll('#tabs a').forEach((a) => {
     // aria-current="page" is what VoiceOver announces as the current tab.
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');

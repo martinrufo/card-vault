@@ -2,7 +2,8 @@ import { h, toast, usd } from '../ui/dom.js';
 import { listItems, updateItem, removeItem, changeVariant, adjustQty, getSettings, setSettings, exportJSON, markExported, importJSON, needsBackupReminder, getCachedCard } from '../lib/store.js';
 import { loadCard } from '../lib/cards.js';
 import { priceFor, priceVariants, variantLabel } from '../lib/pricing.js';
-import { portfolioTotals, itemKey, gradeLabel } from '../lib/totals.js';
+import { portfolioTotals, itemKey, gradeLabel, isSealedItem } from '../lib/totals.js';
+import { loadSealed, sealedById, catalogTime } from '../lib/pricedata.js';
 import { isStandalone, isIOS, storageProtected } from '../lib/platform.js';
 
 const CONCURRENCY = 5;
@@ -131,11 +132,11 @@ export async function render(el) {
     const mine = typeof p === 'number' && rawPriced.get(key) === false;
     // The link and the controls are siblings, so a slightly-off tap on +/− never opens the card.
     return h('div', { class: 'item' },
-      h('a', { class: 'i-link', href: `#/card/${encodeURIComponent(it.cardId)}?variant=${encodeURIComponent(it.variant)}` },
+      h('a', { class: 'i-link', href: isSealedItem(it) ? `#/sealed/${it.productId}` : `#/card/${encodeURIComponent(it.cardId)}?variant=${encodeURIComponent(it.variant)}` },
         it.thumb ? h('img', { src: it.thumb, alt: '', loading: 'lazy' }) : h('div', { class: 'ph' }),
         h('div', { style: { minWidth: 0 } },
           h('div', { class: 'i-name' }, it.name, it.grade ? h('span', { class: 'badge grade' }, gradeLabel(it)) : null, it.centering ? h('span', { class: 'badge', title: 'Best grade the centering allows' }, `PSA ≤${it.centering.ceiling}`) : null),
-          h('div', { class: 'i-meta' }, [it.setName, `#${it.number}`, variantLabel(it.variant)].filter(Boolean).join(' · ')),
+          h('div', { class: 'i-meta' }, (isSealedItem(it) ? [it.setName, 'Sealed'] : [it.setName, `#${it.number}`, variantLabel(it.variant)]).filter(Boolean).join(' · ')),
           it.notes ? h('div', { class: 'i-meta', style: { fontStyle: 'italic' } }, it.notes) : null),
         h('div', { class: 'i-val num' },
           !known ? h('span', { class: 'muted' }, '…') : typeof p === 'number' ? usd(p * it.qty) : h('span', { class: 'muted small' }, failed.has(it.cardId) ? 'Offline' : 'No price'),
@@ -164,7 +165,7 @@ export async function render(el) {
     notes.value = it.notes || '';
     const version = h('select', { class: 'input', 'aria-label': 'Version' },
       versions.map((v) => h('option', { value: v, selected: v === it.variant }, variantLabel(v))));
-    const raw = card ? priceFor(card, it.variant) : null;
+    const raw = isSealedItem(it) ? sealedPrice(it) : card ? priceFor(card, it.variant) : null;
     const value = h('input', { class: 'input num', type: 'number', inputmode: 'decimal', min: '0', step: '0.01', placeholder: 'per copy', value: it.myValue ?? '', 'aria-label': 'Your value per copy' });
 
     const save = async () => {
@@ -176,6 +177,7 @@ export async function render(el) {
       prices.clear();
       rawPriced.clear();
       for (const c of cardsById.values()) applyCard(c, false);
+      applySealed();
       for (const x of items) if (!prices.has(itemKey(x)) && !cardsById.has(x.cardId)) prices.set(itemKey(x), ownValue(x));
       refreshAll();
       toast('Saved');
@@ -191,8 +193,8 @@ export async function render(el) {
 
     editor = h('div', { class: 'sheet stack', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Edit ${it.name}` },
       h('h2', { style: { margin: 0 } }, it.name),
-      h('div', { class: 'muted small' }, [it.setName, `#${it.number}`].filter(Boolean).join(' · ')),
-      h('label', { class: 'field' }, h('span', {}, 'Version'), version),
+      h('div', { class: 'muted small' }, (isSealedItem(it) ? [it.setName, 'Sealed'] : [it.setName, `#${it.number}`]).filter(Boolean).join(' · ')),
+      isSealedItem(it) ? null : h('label', { class: 'field' }, h('span', {}, 'Version'), version),
       h('label', { class: 'field' }, h('span', {}, 'Notes'), notes),
       h('label', { class: 'field' },
         h('span', {}, 'Your value per copy (optional)'), value,
@@ -204,7 +206,7 @@ export async function render(el) {
         h('button', { class: 'btn', onclick: closeEditor }, 'Cancel')),
       h('button', { class: 'btn ghost block', style: { color: 'var(--danger, #e5484d)' }, onclick: remove }, 'Remove from Vault'));
     document.body.append(editor);
-    version.focus();
+    (isSealedItem(it) ? notes : version).focus();
   }
 
   async function changeQty(it, d) {
@@ -243,8 +245,33 @@ export async function render(el) {
     }
   }
 
+  // Sealed entries are priced from the daily sealed catalog, not TCGdex.
+  let sealedCatalog;
+  const sealedPrice = (it) => {
+    const s = sealedById(sealedCatalog, it.productId);
+    return typeof s?.cents === 'number' ? { usd: s.cents / 100, source: 'TCGplayer', kind: 'market', updated: catalogTime(sealedCatalog) } : null;
+  };
+  function applySealed() {
+    if (sealedCatalog === undefined) return;
+    for (const it of items.filter(isSealedItem)) {
+      const p = sealedPrice(it);
+      prices.set(itemKey(it), p ? p.usd : ownValue(it));
+      rawPriced.set(itemKey(it), !!p);
+      if (p) updatedAt.set(it.cardId, p.updated);
+    }
+  }
+
   async function loadPrices() {
-    const ids = [...new Set(items.map((it) => it.cardId))];
+    if (items.some(isSealedItem)) {
+      try {
+        sealedCatalog = await loadSealed();
+      } catch {
+        sealedCatalog = null;
+        for (const it of items.filter(isSealedItem)) failed.add(it.cardId);
+      }
+      applySealed();
+    }
+    const ids = [...new Set(items.filter((it) => !isSealedItem(it)).map((it) => it.cardId))];
     const queue = [];
     for (const id of ids) {
       const hit = await getCachedCard(id);

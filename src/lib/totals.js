@@ -6,6 +6,9 @@ export const itemKey = (it) => {
   return it.grade.cert ? `${g}|${it.grade.cert}` : g;
 };
 
+/** A sealed product entry (booster box, ETB…), priced from the sealed catalog. */
+export const isSealedItem = (it) => it?.kind === 'sealed';
+
 /** "PSA 10" for a graded entry, null for a raw one. */
 export const gradeLabel = (it) => (it.grade ? `${it.grade.company} ${it.grade.grade}` : null);
 

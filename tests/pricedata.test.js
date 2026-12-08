@@ -1,5 +1,5 @@
 import { test, expect, beforeEach } from 'vitest';
-import { loadSealed, searchSealed, sealedById, loadHistory, seriesFor, _reset } from '../src/lib/pricedata.js';
+import { loadSealed, searchSealed, sealedById, loadHistory, seriesFor, catalogTime, _reset } from '../src/lib/pricedata.js';
 
 const catalog = { updated: '2026-12-07', items: [
   { id: 1, name: '151 Booster Bundle', set: 'SV: Scarlet & Violet 151', cents: 16109 },
@@ -47,4 +47,9 @@ test('loadHistory returns null when missing or offline', async () => {
 test('no productId gives empty series', () => {
   expect(seriesFor({ v: 1, dates: ['2026-12-07'], series: {} }, undefined, 'normal')).toEqual({ dates: [], cents: [] });
   expect(seriesFor(null, 5, 'normal')).toEqual({ dates: [], cents: [] });
+});
+
+test('catalogTime stamps the day at the evening update', () => {
+  expect(catalogTime({ updated: '2026-12-07' })).toBe('2026-12-07T20:00:00Z');
+  expect(catalogTime(null)).toBeNull();
 });

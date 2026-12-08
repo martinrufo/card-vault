@@ -4,6 +4,7 @@ const VIEWS = {
   card: ['id'],
   center: ['id'],
   vault: [],
+  sealed: ['id'],
 };
 // Development tools (e.g. #/dev/accuracy); never routed in the production build.
 if (import.meta.env.DEV) VIEWS.dev = ['page'];

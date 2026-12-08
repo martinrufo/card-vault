@@ -27,3 +27,9 @@ describe('route', () => {
     expect(route('#/nope')).toEqual({ view: 'scan', params: {} });
   });
 });
+
+describe('sealed route', () => {
+  it('routes a sealed product page', () => {
+    expect(route('#/sealed/517045')).toEqual({ view: 'sealed', params: { id: '517045' } });
+  });
+});
