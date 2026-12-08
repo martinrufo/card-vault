@@ -92,6 +92,11 @@ describe('parseCollectorNumber: promos and gallery misreads', () => {
     expect(parseCollectorNumber('TG1O/TG30')).toEqual({ number: 'TG10', total: 'TG30' });
     expect(parseCollectorNumber('GG0O/GG70')).toEqual({ number: 'GG00', total: 'GG70' });
   });
+  it('applies the OCR digit fixes inside subsets and promos', () => {
+    expect(parseCollectorNumber('TG1l/TG30')).toEqual({ number: 'TG11', total: 'TG30' });
+    expect(parseCollectorNumber('SWSH12O')).toEqual({ number: 'SWSH120', total: null });
+    expect(parseCollectorNumber('SVP EN O85')).toEqual({ number: '085', total: null, setId: 'svp' });
+  });
 });
 
 describe('parseSetCode', () => {
