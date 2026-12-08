@@ -129,6 +129,7 @@ export function render(el) {
   };
 
   let stream = null;
+  let starting = false;
   let alive = true;
   let busy = false;
   let sheet = null;
@@ -138,6 +139,9 @@ export function render(el) {
 
   async function startCamera() {
     if (!navigator.mediaDevices?.getUserMedia) return noCamera('No camera here · use a photo');
+    // A second getUserMedia while the first is still pending would leak the first stream.
+    if (starting || stream) return;
+    starting = true;
     try {
       const s = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } },
@@ -145,6 +149,7 @@ export function render(el) {
       });
       // The user may have left Scan while the permission prompt was up: don't leave the camera on.
       if (!alive) return s.getTracks().forEach((t) => t.stop());
+      stopCamera();
       stream = s;
       // iOS ends the track when the phone locks or another app takes the camera.
       s.getVideoTracks().forEach((t) => t.addEventListener('ended', () => { if (stream === s) restartCamera(); }));
@@ -155,6 +160,8 @@ export function render(el) {
       if (!sheet) setStatus(mode === 'continuous' ? HOLD : mode === 'slab' ? SLAB_READY : READY);
     } catch (e) {
       noCamera(e?.name === 'NotAllowedError' ? 'Camera blocked · allow it in Settings or use a photo' : "Couldn't start the camera · use a photo");
+    } finally {
+      starting = false;
     }
   }
 
