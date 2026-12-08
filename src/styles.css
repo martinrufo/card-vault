@@ -355,6 +355,7 @@ table.acc tr.bad td { color: var(--bad); }
 .check-slot { margin-top: 6px; }
 .pill.warn { border: 0; background: #3a2a12; color: #ffb547; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .link-quiet { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+.link-accent { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 
 /* Price history chart */
 .chart-slot { margin-top: 20px; }

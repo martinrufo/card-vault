@@ -138,7 +138,7 @@ export async function render(el, params, deps = {}) {
     const find = pi.status === 'noref' || pi.status === 'none'
       ? h('p', { class: 'muted small', style: { margin: 0 } },
           pi.status === 'none' ? "PokeInvest doesn't list this version by its TCGplayer id. " : '',
-          h('a', { href: 'javascript:void 0', style: { color: 'var(--accent)' }, onclick: openFinder }, 'Find on PokeInvest'))
+          h('button', { type: 'button', class: 'link-accent', onclick: openFinder }, 'Find on PokeInvest'))
       : null;
     piEl.replaceChildren(...[
       line ? h('p', { class: 'muted small', style: { margin: 0 } }, line) : null,

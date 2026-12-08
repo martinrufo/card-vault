@@ -76,7 +76,7 @@ export function render(el, params) {
       if (id !== seq) return;
       status.replaceChildren(
         h('span', { class: 'error' }, e.offline ? "Couldn't reach the card database. " : 'Search failed. '),
-        h('a', { href: 'javascript:void 0', onclick: run }, 'Retry')
+        h('button', { type: 'button', class: 'link-quiet', onclick: run }, 'Retry')
       );
     }
   }
@@ -103,7 +103,7 @@ export function render(el, params) {
       moreBtn.hidden = true;
       status.replaceChildren(
         h('span', { class: 'error' }, e.offline ? 'Offline. Sealed search needs the price file once. ' : 'Sealed search failed. '),
-        h('a', { href: 'javascript:void 0', onclick: run }, 'Retry')
+        h('button', { type: 'button', class: 'link-quiet', onclick: run }, 'Retry')
       );
     }
   }
