@@ -7,6 +7,8 @@ import { icon } from '../ui/icons.js';
 import { getPiPrices } from '../lib/pokeinvest.js';
 import { crossCheck } from '../lib/crosscheck.js';
 import { checkBadge } from '../ui/crosscheck.js';
+import { chart } from '../ui/chart.js';
+import { loadHistory, seriesFor } from '../lib/pricedata.js';
 
 /** A sealed product page: price, add to Vault; the chart and cross-check fill in below. */
 /** @param {{getPiPrices?: Function}} [deps] for tests */
@@ -67,6 +69,11 @@ export async function render(el, params, deps = {}) {
     chartSlot
   );
   await refreshOwned();
+
+  chartSlot.replaceChildren(h('div', { class: 'skeleton', style: { height: '150px' } }));
+  loadHistory(id).then((hist) => {
+    chartSlot.replaceChildren(...(hist ? [chart(seriesFor(hist, id, 'normal'), { today: new Date().toISOString().slice(0, 10) })] : []));
+  });
 
   // Cross-check against PokeInvest's sold median where it lists the product (no Cardmarket figure for sealed).
   if (p) {

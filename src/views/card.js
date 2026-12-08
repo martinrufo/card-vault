@@ -3,9 +3,11 @@ import { loadCard } from '../lib/cards.js';
 import { priceFor, priceVariants, defaultVariant, variantLabel } from '../lib/pricing.js';
 import { addItem, getItem, updateItem, getSettings, setSettings, needsBackupReminder } from '../lib/store.js';
 import { getPiPrices, gradeOf, searchPi, API as PI_SITE } from '../lib/pokeinvest.js';
-import { piRefFor, chipValue } from '../lib/graded.js';
+import { piRefFor, chipValue, productIdFor } from '../lib/graded.js';
 import { crossCheck, cardmarketFor, getEurUsd } from '../lib/crosscheck.js';
 import { checkBadge } from '../ui/crosscheck.js';
+import { chart } from '../ui/chart.js';
+import { loadHistory, seriesFor } from '../lib/pricedata.js';
 import { itemKey } from '../lib/totals.js';
 import { applyWear } from '../lib/centering.js';
 import { gradingVerdict } from '../lib/verdict.js';
@@ -21,7 +23,7 @@ const PI_LINES = {
 
 /** @param {{loadCard?: Function, getPiPrices?: Function, searchPi?: Function}} [deps] for tests */
 export async function render(el, params, deps = {}) {
-  const { loadCard: load = loadCard, getPiPrices: getPi = getPiPrices, searchPi: findPi = searchPi, getEurUsd: eurUsd = getEurUsd } = deps;
+  const { loadCard: load = loadCard, getPiPrices: getPi = getPiPrices, searchPi: findPi = searchPi, getEurUsd: eurUsd = getEurUsd, loadHistory: history = loadHistory } = deps;
   el.append(h('p', { class: 'muted' }, 'Loading card…'));
   let card, stale;
   try {
@@ -51,6 +53,17 @@ export async function render(el, params, deps = {}) {
   const gradePanel = h('div', { class: 'panel stack' });
   const chipsEl = h('div', { class: 'chips' });
   const piEl = h('div', { class: 'stack pi-info' });
+  const chartSlot = h('div', { class: 'chart-slot' });
+  let chartSeq = 0;
+  async function loadChart() {
+    const id = ++chartSeq;
+    const pid = productIdFor(card, variant);
+    chartSlot.replaceChildren(h('div', { class: 'skeleton', style: { height: '150px' } }));
+    const hist = pid == null ? null : await history(pid);
+    if (id !== chartSeq) return;
+    // No history file at all (site not built yet, offline): leave the space empty rather than say "no history".
+    chartSlot.replaceChildren(...(pid != null && !hist ? [] : [chart(seriesFor(hist, pid, variant), { today: new Date().toISOString().slice(0, 10) })]));
+  }
 
   const seg = variants.length > 1
     ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Version' },
@@ -62,6 +75,7 @@ export async function render(el, params, deps = {}) {
     history.replaceState(null, '', `#/card/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(v)}`);
     await refresh();
     loadPi();
+    loadChart();
   }
 
   async function loadPi() {
@@ -228,6 +242,7 @@ export async function render(el, params, deps = {}) {
         priceEl, sourceEl, checkEl, ownedEl)),
     chipsEl,
     piEl,
+    chartSlot,
     h('div', { class: 'stack', style: { marginTop: '16px' } },
       seg,
       h('div', { class: 'row' },
@@ -245,6 +260,7 @@ export async function render(el, params, deps = {}) {
   );
   await refresh();
   loadPi();
+  loadChart();
   eurUsd().then((r) => {
     rate = r;
     if (r) refresh();

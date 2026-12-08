@@ -355,3 +355,12 @@ table.acc tr.bad td { color: var(--bad); }
 .check-slot { margin-top: 6px; }
 .pill.warn { border: 0; background: #3a2a12; color: #ffb547; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .link-quiet { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+
+/* Price history chart */
+.chart-slot { margin-top: 20px; }
+.chart { display: grid; gap: 10px; }
+.chart svg { width: 100%; height: 130px; display: block; }
+.chart-change { font-size: 14px; font-weight: 700; }
+.chart-change.up { color: var(--accent); }
+.chart-change.down { color: var(--bad); }
+.chart-empty { margin: 0; padding: 24px 0; text-align: center; }

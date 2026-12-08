@@ -114,3 +114,13 @@ test('agreeing sources show a quiet check link instead', async () => {
   expect(el.textContent).not.toContain('Sources disagree');
   expect([...el.querySelectorAll('button')].some((b) => b.textContent === 'Check sources')).toBe(true);
 });
+
+test('price history chart for the current version', async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  const loadHistory = vi.fn(async () => ({ v: 1, dates: [yesterday, today], series: { '502558:holofoil': [700, 775] } }));
+  const el = await mount(CARD, vi.fn(async () => ({ status: 'nokey' })), { loadHistory });
+  expect(loadHistory).toHaveBeenCalledWith(502558);
+  expect(el.querySelector('.chart path')).toBeTruthy();
+  expect(el.textContent).toContain('+$0.75');
+});
