@@ -1,7 +1,7 @@
 import { loadCard } from './cards.js';
 import { defaultVariant } from './pricing.js';
 import { addItem, getItem, updateItem } from './store.js';
-import { itemKey } from './totals.js';
+import { itemKey, isSealedItem } from './totals.js';
 import { setChecking } from './checking.js';
 
 /**
@@ -52,4 +52,15 @@ export async function checkCenteringMeasurement({ cardId, variant, centering }, 
   }
   keep(id, chosen, centering);
   return { cardId: id, variant: chosen };
+}
+
+/**
+ * The version centering works on: the link's, else one you own (the default one first), else the default.
+ * A scan doesn't know the version, and measuring your reverse holo must not land on a holo entry.
+ */
+export function centerVariant(card, requested, items) {
+  if (requested) return requested;
+  const fallback = defaultVariant(card);
+  const owned = items.filter((it) => it.cardId === card.id && !it.grade && !isSealedItem(it)).map((it) => it.variant);
+  return owned.includes(fallback) ? fallback : owned[0] ?? fallback;
 }

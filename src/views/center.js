@@ -4,9 +4,8 @@ import { requiredLines, isReady, measurement } from '../lib/centerstate.js';
 import { detectEdges, grayOf } from '../lib/edges.js';
 import { straighten, toCanvas } from '../lib/ocr.js';
 import { loadCard } from '../lib/cards.js';
-import { defaultVariant } from '../lib/pricing.js';
-import { getItem } from '../lib/store.js';
-import { saveCenteringMeasurement, checkCenteringMeasurement } from '../lib/centersave.js';
+import { getItem, listItems } from '../lib/store.js';
+import { saveCenteringMeasurement, checkCenteringMeasurement, centerVariant } from '../lib/centersave.js';
 import { itemKey } from '../lib/totals.js';
 import { loadImage } from './scan.js';
 
@@ -30,9 +29,11 @@ export async function render(el, params) {
   const view = { s: 1, tx: 0, ty: 0 };
 
   let owned = false;
+  let variant = params.variant || null; // null offline: saving resolves it again
   try {
     const { card } = await loadCard(params.id);
-    owned = !!(await getItem(itemKey({ cardId: card.id, variant: params.variant || defaultVariant(card) })));
+    variant = centerVariant(card, params.variant, await listItems());
+    owned = !!(await getItem(itemKey({ cardId: card.id, variant })));
   } catch {
     /* offline: treat as not owned; save will retry the lookup */
   }
@@ -295,7 +296,7 @@ export async function render(el, params) {
     if (!m) return;
     checkBtn.disabled = true;
     try {
-      const result = await checkCenteringMeasurement({ cardId: params.id, variant: params.variant, centering: centeringOf(m) });
+      const result = await checkCenteringMeasurement({ cardId: params.id, variant, centering: centeringOf(m) });
       toast('Not saved · just checking');
       backToCard(result);
     } catch (e) {
@@ -309,7 +310,7 @@ export async function render(el, params) {
     if (!m) return;
     saveBtn.disabled = true;
     try {
-      const result = await saveCenteringMeasurement({ cardId: params.id, variant: params.variant, centering: centeringOf(m) });
+      const result = await saveCenteringMeasurement({ cardId: params.id, variant, centering: centeringOf(m) });
       toast(result.added ? 'Added to Vault · centering saved' : 'Centering saved');
       backToCard(result);
     } catch (e) {

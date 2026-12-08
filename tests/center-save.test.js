@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { saveCenteringMeasurement, checkCenteringMeasurement } from '../src/lib/centersave.js';
+import { saveCenteringMeasurement, checkCenteringMeasurement, centerVariant } from '../src/lib/centersave.js';
 import { getChecking, _reset as _resetChecking } from '../src/lib/checking.js';
 import { listItems } from '../src/lib/store.js';
 
@@ -77,5 +77,21 @@ describe('checkCenteringMeasurement', () => {
     expect(load).not.toHaveBeenCalled();
     expect(result.variant).toBe('normal');
     expect(getChecking(CARD.id, 'normal')).toEqual(M);
+  });
+});
+
+describe('centerVariant', () => {
+  const raw = (variant) => ({ cardId: CARD.id, variant, qty: 1 });
+  it('keeps the version in the link', () => {
+    expect(centerVariant(CARD, 'normal', [raw('reverse-holofoil')])).toBe('normal');
+  });
+  it('picks the version you own when the link has none', () => {
+    expect(centerVariant(CARD, null, [raw('reverse-holofoil'), { cardId: 'other', variant: 'holofoil', qty: 1 }])).toBe('reverse-holofoil');
+  });
+  it('prefers the default version when you own it too', () => {
+    expect(centerVariant(CARD, null, [raw('reverse-holofoil'), raw('holofoil')])).toBe('holofoil');
+  });
+  it('ignores graded slabs and falls back to the default version', () => {
+    expect(centerVariant(CARD, undefined, [{ ...raw('reverse-holofoil'), grade: { company: 'PSA', grade: 10 } }])).toBe('holofoil');
   });
 });
