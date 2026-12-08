@@ -8,13 +8,14 @@ const SVG = 'http://www.w3.org/2000/svg';
 const W = 300;
 const H = 110;
 
-/** Points within `range` days of today, with missing prices left out. */
+/** Points in the last `range` calendar days (today included), with missing prices left out. */
 export function inRange({ dates, cents }, range, today) {
   const t = dayOf(today);
   const days = RANGES[range];
   const out = [];
   dates.forEach((d, i) => {
-    if (cents[i] != null && t - dayOf(d) <= days) out.push({ date: d, cents: cents[i] });
+    const age = t - dayOf(d);
+    if (cents[i] != null && age >= 0 && age < days) out.push({ date: d, cents: cents[i] });
   });
   return out;
 }

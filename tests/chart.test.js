@@ -12,6 +12,17 @@ test('inRange filters by days and skips nulls', () => {
   expect(inRange(s, 'All', '2026-12-07')).toHaveLength(3);
 });
 
+test('inRange drops future-dated points', () => {
+  const future = { dates: ['2026-12-07', '2026-12-09'], cents: [100, 200] };
+  expect(inRange(future, '1W', '2026-12-07')).toEqual([{ date: '2026-12-07', cents: 100 }]);
+  expect(inRange(future, 'All', '2026-12-07')).toEqual([{ date: '2026-12-07', cents: 100 }]);
+});
+
+test('1W covers exactly seven calendar days', () => {
+  const week = { dates: ['2026-11-30', '2026-12-01', '2026-12-07'], cents: [90, 100, 110] };
+  expect(inRange(week, '1W', '2026-12-07')).toEqual([{ date: '2026-12-01', cents: 100 }, { date: '2026-12-07', cents: 110 }]);
+});
+
 test('nulls are skipped and path has no NaN', () => {
   const d = linePath(inRange(s, 'All', '2026-12-07'), 300, 120);
   expect(d).toMatch(/^M/);
