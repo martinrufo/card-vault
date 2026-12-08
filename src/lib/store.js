@@ -10,10 +10,24 @@ const DEFAULT_SETTINGS = { fee: 25, lastExportAt: null, piKey: null, piKeyBad: f
 const DAY = 24 * 3600 * 1000;
 
 /**
- * @typedef {{cardId: string, variant: string, qty: number, name: string, setName: string|null, number: string,
- *   thumb: string|null, addedAt: string, notes?: string, psa10Price?: number|null, psa9Price?: number|null,
- *   myValue?: number|null (your own value per copy; used only when TCGplayer has no raw price),
- *   centering?: {front: object, back?: object, wear: string, ceiling: number, thumb?: string}}} PortfolioItem
+ * One row in the Vault. Sealed products and graded slabs reuse cardId/variant so v1 backups stay valid.
+ * @typedef {object} PortfolioItem
+ * @property {string} cardId
+ * @property {string} variant
+ * @property {number} qty
+ * @property {string} name
+ * @property {string|null} setName
+ * @property {string} number
+ * @property {string|null} thumb
+ * @property {string} addedAt
+ * @property {'sealed'} [kind] sealed products only
+ * @property {number} [productId] sealed products only
+ * @property {{company: string, grade: number, cert?: string}} [grade] graded slabs only
+ * @property {string} [notes]
+ * @property {number|null} [psa10Price]
+ * @property {number|null} [psa9Price]
+ * @property {number|null} [myValue] your own value per copy, used only when TCGplayer has no raw price
+ * @property {{front: object, back?: object, wear: string, ceiling: number, thumb?: string}} [centering]
  */
 
 /** @returns {Promise<PortfolioItem[]>} */
