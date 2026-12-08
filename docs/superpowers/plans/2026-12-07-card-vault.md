@@ -22,7 +22,7 @@
 - Backup reminder: after a portfolio change, if last export > 14 days ago (or never, with ≥1 card), show a banner. Call `navigator.storage.persist()` on first add.
 - Grading fee setting default **$25**.
 - Sized for ~100 cards (up to a few hundred): refresh prices on portfolio open, max 5 concurrent requests, cache per card for the calendar day.
-- PSA front centering ceilings (worst axis, larger side %): ≤55→10, ≤60→9, ≤65→8, ≤70→7, ≤80→6, ≤85→5, ≤90→3, else 2. Back: ≤75→10, ≤90→9, else 8. Ceiling = min(front, back if measured).
+- PSA front centering ceilings (worst axis, larger side %): ≤55→10, ≤60→9, ≤65→8, ≤70→7, ≤80→6, ≤85→5, ≤90→3, else 2. Back: ≤75→10, ≤90→9, else 1 (PSA asks for 90/10 or better on the back at every grade from 2 up). Ceiling = min(front, back if measured).
 - Wear lowers ceiling: clean 0, minor −1, visible −2 (floor 1).
 
 ## Review Focus
