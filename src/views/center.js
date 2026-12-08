@@ -5,7 +5,8 @@ import { detectEdges, grayOf } from '../lib/edges.js';
 import { straighten, toCanvas } from '../lib/ocr.js';
 import { loadCard } from '../lib/cards.js';
 import { defaultVariant } from '../lib/pricing.js';
-import { addItem, getItem, updateItem } from '../lib/store.js';
+import { getItem } from '../lib/store.js';
+import { saveCenteringMeasurement } from '../lib/centersave.js';
 import { itemKey } from '../lib/totals.js';
 import { loadImage } from './scan.js';
 
@@ -277,17 +278,16 @@ export async function render(el, params) {
     if (!m) return;
     saveBtn.disabled = true;
     try {
-      const { card } = await loadCard(params.id);
-      const variant = params.variant || defaultVariant(card);
-      const key = itemKey({ cardId: card.id, variant });
-      const existing = await getItem(key);
-      if (!existing) await addItem(card, variant);
-      await updateItem(key, { centering: { ...m, thumb: thumbOf(sides.front.canvas), measuredAt: new Date().toISOString() } });
-      toast(existing ? 'Centering saved' : 'Added to Vault · centering saved');
+      const result = await saveCenteringMeasurement({
+        cardId: params.id,
+        variant: params.variant,
+        centering: { ...m, thumb: thumbOf(sides.front.canvas), measuredAt: new Date().toISOString() },
+      });
+      toast(result.added ? 'Added to Vault · centering saved' : 'Centering saved');
       // Go back to the card page rather than pushing a new entry, so Back afterwards doesn't reopen centering.
-      const cardHash = `#/card/${encodeURIComponent(card.id)}`;
+      const cardHash = `#/card/${encodeURIComponent(result.cardId)}`;
       if ((window.__prevHash || '').startsWith(cardHash)) history.back();
-      else location.replace(`${cardHash}?variant=${encodeURIComponent(variant)}`);
+      else location.replace(`${cardHash}?variant=${encodeURIComponent(result.variant)}`);
     } catch (e) {
       saveBtn.disabled = false;
       toast(e?.offline ? "Couldn't reach the card database" : "Couldn't save");
