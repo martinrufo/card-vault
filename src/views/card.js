@@ -11,6 +11,7 @@ import { loadHistory, seriesFor } from '../lib/pricedata.js';
 import { itemKey } from '../lib/totals.js';
 import { applyWear } from '../lib/centering.js';
 import { gradingVerdict } from '../lib/verdict.js';
+import { getChecking, clearChecking } from '../lib/checking.js';
 import { priceSource } from '../ui/price.js';
 
 const shortDate = (d) => (d ? new Date(d.length === 10 ? `${d}T12:00:00Z` : d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null);
@@ -183,7 +184,10 @@ export async function render(el, params, deps = {}) {
     const psa9Price = item ? item.psa9Price ?? null : local.psa9Price;
     // Your own value stands in when TCGplayer has no price.
     const raw = p ? p.usd : typeof item?.myValue === 'number' ? item.myValue : null;
-    const measured = item?.centering?.ceiling ?? null;
+    // A just-checking measurement (card not saved) stands in until a saved one exists.
+    const check = item?.centering ? null : getChecking(card.id, variant);
+    const centering = item?.centering ?? check;
+    const measured = centering?.ceiling ?? null;
     const ceiling = measured == null ? null : applyWear(measured, wear);
     const g = graded(item);
     const v = gradingVerdict({ raw, ceiling, psa10Price: g.psa10.usd, psa9Price: g.psa9.usd, fee: settings.fee });
@@ -225,8 +229,9 @@ export async function render(el, params, deps = {}) {
       h('h2', {}, 'Worth grading?'),
       h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'Centering'),
         measured
-          ? h('span', {}, `${item.centering.front.lr.join('/')} · ${item.centering.front.tb.join('/')} → max PSA ${measured}`)
-          : h('a', { href: `#/center/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(variant)}`, style: { color: 'var(--accent)' } }, 'Measure')),
+          ? h('span', {}, `${centering.front.lr.join('/')} · ${centering.front.tb.join('/')} → max PSA ${measured}${check ? ' · Not saved' : ''} `,
+              h('a', { href: centerHref(), style: { color: 'var(--accent)' } }, 'Re-measure'))
+          : h('a', { href: centerHref(), style: { color: 'var(--accent)', fontWeight: 700 } }, 'Measure centering')),
       h('label', { class: 'field' }, h('span', {}, 'Condition (corners, edges, surface)'), wearSel),
       h('div', { class: 'row', style: { alignItems: 'flex-start' } },
         h('label', { class: 'field', style: { flex: 1 } }, h('span', {}, 'PSA 10 sold price'), priceInput),
@@ -242,6 +247,8 @@ export async function render(el, params, deps = {}) {
     );
   }
 
+  const centerHref = () => `#/center/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(variant)}`;
+
   el.replaceChildren(
     back(),
     h('div', { class: 'card-hero' },
@@ -251,6 +258,7 @@ export async function render(el, params, deps = {}) {
         h('div', { class: 'muted small' }, [card.set?.name, `#${card.number}${card.set?.official ? '/' + card.set.official : ''}`, card.rarity].filter(Boolean).join(' · ')),
         priceEl, sourceEl, checkEl, ownedEl)),
     chipsEl,
+    gradePanel,
     piEl,
     chartSlot,
     h('div', { class: 'stack', style: { marginTop: '16px' } },
@@ -261,12 +269,16 @@ export async function render(el, params, deps = {}) {
           if (it.qty === 1 && !it.wear && (local.wear !== 'clean' || local.psa10Price != null || local.psa9Price != null)) {
             await updateItem(itemKey(it), { wear: local.wear, psa10Price: local.psa10Price, psa9Price: local.psa9Price });
           }
+          // A centering check made before adding comes along onto the new entry.
+          const check = getChecking(card.id, variant);
+          if (check && !it.centering) {
+            await updateItem(itemKey(it), { centering: check });
+            clearChecking(card.id, variant);
+          }
           navigator.storage?.persist?.();
           toast((await needsBackupReminder()) ? `Added · qty ${it.qty} · back up in Vault` : `Added · qty ${it.qty}`);
           refresh();
-        } }, 'Add to Vault'),
-        h('a', { class: 'btn', href: `#/center/${encodeURIComponent(card.id)}?variant=${encodeURIComponent(variant)}` }, 'Check centering')),
-      gradePanel)
+        } }, 'Add to Vault')))
   );
   await refresh();
   loadPi();

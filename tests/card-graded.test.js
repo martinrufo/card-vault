@@ -1,7 +1,9 @@
 import 'fake-indexeddb/auto';
-import { test, expect, vi, beforeEach } from 'vitest';
+import { test, describe, expect, vi, beforeEach } from 'vitest';
 import { render } from '../src/views/card.js';
-import { _clearAll } from '../src/lib/store.js';
+import { _clearAll, addItem, updateItem, getItem } from '../src/lib/store.js';
+import { itemKey } from '../src/lib/totals.js';
+import { setChecking, getChecking, _reset as _resetChecking } from '../src/lib/checking.js';
 
 const CARD = {
   id: 'sv03.5-006', name: 'Charizard ex', number: '006', rarity: 'Double rare', image: null,
@@ -158,4 +160,60 @@ test('after a version switch the old version graded figures are not shown', asyn
   await flush();
   expect(chip(el, 'PSA 10').textContent).not.toContain('$61.50');
   release({ status: 'none' });
+});
+
+describe('centering on the card page', () => {
+  const okPi = () => vi.fn(async () => ({ status: 'ok', data: PI }));
+  const panel = (el) => [...el.querySelectorAll('.panel')].find((p) => p.querySelector('h2')?.textContent === 'Worth grading?');
+  const linkText = (el, t) => [...el.querySelectorAll('a')].find((a) => a.textContent === t);
+  const C10 = { front: { lr: [55, 45], tb: [50, 50] }, ceiling: 10, wear: 'clean' };
+  beforeEach(() => _resetChecking());
+
+  test('a just-checking measurement gives the verdict, marked Not saved', async () => {
+    setChecking(CARD.id, 'holofoil', C10);
+    const el = await mount(CARD, okPi());
+    expect(panel(el).textContent).toContain('Not saved');
+    expect(panel(el).textContent).not.toContain('Measure centering first');
+  });
+
+  test('a check for another version is ignored', async () => {
+    setChecking(CARD.id, 'normal', C10);
+    const el = await mount(CARD, okPi());
+    expect(panel(el).textContent).toContain('Measure centering first');
+  });
+
+  test('saved centering wins over a check', async () => {
+    const it = await addItem(CARD, 'holofoil');
+    await updateItem(itemKey(it), { centering: { ...C10, ceiling: 9 } });
+    setChecking(CARD.id, 'holofoil', C10);
+    const el = await mount(CARD, okPi());
+    expect(panel(el).textContent).toContain('max PSA 9');
+    expect(panel(el).textContent).not.toContain('Not saved');
+  });
+
+  test('the grading panel comes before the price chart', async () => {
+    const el = await mount(CARD, okPi());
+    const chartSlot = el.querySelector('.chart-slot');
+    expect(panel(el).compareDocumentPosition(chartSlot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test('centering row offers measure, then re-measure, and nothing else', async () => {
+    const href = '#/center/sv03.5-006?variant=holofoil';
+    let el = await mount(CARD, okPi());
+    expect(linkText(el, 'Measure centering').getAttribute('href')).toBe(href);
+    const it = await addItem(CARD, 'holofoil');
+    await updateItem(itemKey(it), { centering: C10 });
+    el = await mount(CARD, okPi());
+    expect(linkText(el, 'Re-measure').getAttribute('href')).toBe(href);
+    expect([...el.querySelectorAll('a, button')].some((b) => b.textContent === 'Check centering')).toBe(false);
+  });
+
+  test('adding after a check saves it onto the new entry', async () => {
+    setChecking(CARD.id, 'holofoil', C10);
+    const el = await mount(CARD, okPi());
+    [...el.querySelectorAll('button')].find((b) => b.textContent === 'Add to Vault').click();
+    await flush();
+    expect((await getItem('sv03.5-006|holofoil')).centering.ceiling).toBe(10);
+    expect(getChecking(CARD.id, 'holofoil')).toBeNull();
+  });
 });
