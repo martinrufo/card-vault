@@ -273,7 +273,7 @@ export function render(el) {
       window.__lastCapture = toCanvas(flat, 1200);
       // Centering may only auto-place the card edges if the photo really was straightened.
       window.__lastCaptureStraightened = !!straightened;
-      const { cands, confidence, read } = await recognize(flat, inner);
+      const { cands, confidence, read, confirmed } = await recognize(flat, inner);
       offProgress();
       window.__lastScan = { ms: Math.round(performance.now() - started), confidence, ids: cands.map((c) => c.id) };
       if (!alive) return;
@@ -284,7 +284,7 @@ export function render(el) {
       }
       if (!cands.length) return showMiss(read);
       setStatus(`${cands[0].name} · ${confidence === 'low' ? 'best guess' : 'found'}`, confidence !== 'low');
-      showMatch(flat, cands, read, confidence);
+      showMatch(flat, cands, read, confidence, confirmed);
     } catch (e) {
       offProgress();
       if (!alive) return;
@@ -307,7 +307,7 @@ export function render(el) {
         h('a', { class: 'btn', href: `#/search${read.name ? '?q=' + encodeURIComponent(read.name) : ''}` }, 'Search')));
   }
 
-  function showMatch(photo, cands, read, confidence) {
+  function showMatch(photo, cands, read, confidence, confirmed) {
     let pick = cands[0];
     const matchImg = h('img', { alt: '' });
     const label = h('div');
@@ -334,7 +334,11 @@ export function render(el) {
 
     const searchQ = [read.name || pick.name, read.number && read.total ? `${read.number}/${read.total}` : read.number].filter(Boolean).join(' ');
     showSheet(
-      confidence === 'low' ? h('div', { class: 'muted small' }, 'Best guess from the picture. Check it, or pick another.') : null,
+      confidence === 'low'
+        ? h('div', { class: 'muted small' }, 'Best guess from the picture. Check it, or pick another.')
+        : confidence === 'high' && !confirmed
+          ? h('div', { class: 'muted small' }, 'Number not read — check carefully. The same artwork can appear in more than one set.')
+          : null,
       h('div', { class: 'match' },
         h('div', {}, pc, h('div', { class: 'muted small', style: { textAlign: 'center', marginTop: '4px' } }, 'Your card')),
         h('div', {}, matchImg, h('div', { class: 'muted small', style: { textAlign: 'center', marginTop: '4px' } }, 'Best match'))),
