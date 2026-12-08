@@ -1,4 +1,7 @@
-const money = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
+// Cents matter for small grading gains: a 40¢ gain must not read as "~$0".
+const money = (n) => (Math.abs(n) < 10
+  ? `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  : `$${Math.round(n).toLocaleString('en-US')}`);
 
 /**
  * Rule-of-thumb answer to "is this worth grading?".
@@ -26,9 +29,9 @@ export function gradingVerdict({ raw, ceiling, psa10Price = null, psa9Price = nu
     if (psa9Price != null) {
       if (!rawKnown) return rawUnknown(9, psa9Price);
       const g = gainAt(psa9Price);
-      return g > 0
-        ? { worth: true, text: `Centering caps this at PSA 9. Could gain ~${money(g)} at a 9.` }
-        : { worth: false, text: 'Centering caps this at PSA 9, and a 9 sells for less than raw + fee.' };
+      if (g > 1) return { worth: true, text: `Centering caps this at PSA 9. Could gain ~${money(g)} at a 9.` };
+      if (g > 0) return { worth: false, text: `Centering caps this at PSA 9. Only ~${money(g)} over raw + fee.` };
+      return { worth: false, text: 'Centering caps this at PSA 9, and a 9 sells for less than raw + fee.' };
     }
     if (psa10Price != null) {
       return { worth: null, text: "Centering caps this at PSA 9, so the PSA 10 price doesn't apply. Add a PSA 9 price." };
@@ -39,6 +42,7 @@ export function gradingVerdict({ raw, ceiling, psa10Price = null, psa9Price = nu
     if (!rawKnown) return rawUnknown(10, psa10Price);
     const g = gainAt(psa10Price);
     if (g <= 0) return { worth: false, text: 'A 10 sells for less than raw + fee.' };
+    if (g <= 1) return { worth: false, text: `Only ~${money(g)} over raw + fee if it gets a 10. Probably not worth grading.` };
     const at9 = psa9Price != null ? ` (~${money(gainAt(psa9Price))} at a 9)` : '';
     return { worth: true, text: `Could gain ~${money(g)} if it gets a 10${at9}.` };
   }

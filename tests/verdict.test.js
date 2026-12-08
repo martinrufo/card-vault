@@ -34,7 +34,16 @@ describe('gradingVerdict', () => {
     });
   });
   it('mentions the PSA 9 outcome alongside a 10', () => {
-    expect(gradingVerdict({ raw: 40, ceiling: 10, psa10Price: 200, psa9Price: 70, fee }).text).toBe('Could gain ~$135 if it gets a 10 (~$5 at a 9).');
+    expect(gradingVerdict({ raw: 40, ceiling: 10, psa10Price: 200, psa9Price: 70, fee }).text).toBe('Could gain ~$135 if it gets a 10 (~$5.00 at a 9).');
+  });
+  it('shows cents and does not call a sub-dollar gain worth grading', () => {
+    expect(gradingVerdict({ raw: 40, ceiling: 10, psa10Price: 65.4, fee })).toEqual({
+      worth: false,
+      text: 'Only ~$0.40 over raw + fee if it gets a 10. Probably not worth grading.',
+    });
+  });
+  it('shows cents for a small gain above a dollar', () => {
+    expect(gradingVerdict({ raw: 40, ceiling: 10, psa10Price: 67.5, fee }).text).toBe('Could gain ~$2.50 if it gets a 10.');
   });
   it('uses the PSA 9 price when centering caps at 9', () => {
     expect(gradingVerdict({ raw: 40, ceiling: 9, psa10Price: 200, psa9Price: 120, fee })).toEqual({
