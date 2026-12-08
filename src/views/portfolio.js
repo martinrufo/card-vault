@@ -5,9 +5,11 @@ import { priceFor, priceVariants, variantLabel } from '../lib/pricing.js';
 import { portfolioTotals, itemKey, gradeLabel, isSealedItem } from '../lib/totals.js';
 import { loadSealed, sealedById, catalogTime } from '../lib/pricedata.js';
 import { setPiKey, piUsage, API as PI_SITE } from '../lib/pokeinvest.js';
+import { gradedEntryPrice, refreshGraded } from '../lib/graded.js';
 import { isStandalone, isIOS, storageProtected } from '../lib/platform.js';
 
 const CONCURRENCY = 5;
+const asOf = (d) => (d ? `as of ${new Date(d.length === 10 ? `${d}T12:00:00Z` : d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : null);
 
 export async function render(el) {
   let items = await listItems();
@@ -17,6 +19,8 @@ export async function render(el) {
   const updatedAt = new Map(); // cardId -> when TCGplayer last updated its prices (ISO)
   const failed = new Set(); // cardIds that couldn't load (offline, nothing cached)
   const cardsById = new Map(); // cardId -> CardInfo, for the edit sheet's versions
+  const gradedInfo = new Map(); // itemKey -> gradedEntryPrice() result for graded entries
+  const piResults = new Map(); // itemKey -> PokeInvest answer for graded entries
   const ownValue = (it) => (typeof it.myValue === 'number' ? it.myValue : null);
   let staleCount = 0;
   let sort = 'value';
@@ -59,12 +63,13 @@ export async function render(el) {
   const piLine = h('p', { class: 'muted small', style: { margin: 0 } });
   const paintPi = async () => {
     const { used, cap } = await piUsage();
-    piLine.replaceChildren(
+    piLine.replaceChildren(...[
       settings.piKeyBad ? h('span', { class: 'error' }, 'Key not accepted. Check it and save again. ') : null,
       settings.piKey ? `Used ${used} of ${cap.toLocaleString('en-US')} this month. ` : 'Without a key, graded prices are the ones you type in. ',
       h('a', { href: `${PI_SITE}/data-api`, target: '_blank', rel: 'noopener' }, 'Get a free key ↗'),
       ' · ',
-      h('a', { href: PI_SITE, target: '_blank', rel: 'noopener' }, 'Prices by PokeInvest'));
+      h('a', { href: PI_SITE, target: '_blank', rel: 'noopener' }, 'Prices by PokeInvest'),
+    ].filter(Boolean));
   };
   const savePi = async () => {
     await setPiKey(piInput.value);
@@ -165,7 +170,9 @@ export async function render(el) {
           it.notes ? h('div', { class: 'i-meta', style: { fontStyle: 'italic' } }, it.notes) : null),
         h('div', { class: 'i-val num' },
           !known ? h('span', { class: 'muted' }, '…') : typeof p === 'number' ? usd(p * it.qty) : h('span', { class: 'muted small' }, failed.has(it.cardId) ? 'Offline' : 'No price'),
-          mine ? h('div', { class: 'muted small' }, 'your value') : null,
+          it.grade && gradedInfo.get(key)?.source === 'PokeInvest'
+            ? h('div', { class: 'muted small' }, ['PokeInvest', asOf(gradedInfo.get(key).asOf)].filter(Boolean).join(' · '))
+            : mine ? h('div', { class: 'muted small' }, 'your value') : null,
           typeof p === 'number' && it.qty > 1 ? h('div', { class: 'muted small' }, `${usd(p)} ea`) : null)),
       h('div', { class: 'i-side' },
         h('div', { class: 'qty' },
@@ -223,7 +230,9 @@ export async function render(el) {
       h('label', { class: 'field' }, h('span', {}, 'Notes'), notes),
       h('label', { class: 'field' },
         h('span', {}, 'Your value per copy (optional)'), value,
-        h('span', { class: 'muted small' }, raw
+        h('span', { class: 'muted small' }, it.grade
+          ? 'Your value for this slab wins over PokeInvest\u2019s graded price.'
+          : raw
           ? `Used only if TCGplayer has no raw price. Raw price now: ${usd(raw.usd)}.`
           : 'TCGplayer has no raw price for this version, so this goes in your total.')),
       h('div', { class: 'row' },
@@ -263,8 +272,12 @@ export async function render(el) {
     if (stale) staleCount++;
     for (const it of items.filter((x) => x.cardId === card.id)) {
       // Raw TCGplayer price first; your own value only fills a gap. A slab is never worth the raw
-      // price, so graded copies use only your value until graded prices arrive.
-      const p = it.grade ? null : priceFor(card, it.variant);
+      // price: graded copies use your value, else PokeInvest's for that grade, else no price.
+      if (it.grade) {
+        applyGraded(it);
+        continue;
+      }
+      const p = priceFor(card, it.variant);
       prices.set(itemKey(it), p ? p.usd : ownValue(it));
       rawPriced.set(itemKey(it), !!p);
     }
@@ -284,6 +297,28 @@ export async function render(el) {
       rawPriced.set(itemKey(it), !!p);
       if (p) updatedAt.set(it.cardId, p.updated);
     }
+  }
+
+  function applyGraded(it) {
+    const g = gradedEntryPrice(it, piResults.get(itemKey(it)) ?? null);
+    gradedInfo.set(itemKey(it), g);
+    prices.set(itemKey(it), g.usd);
+    rawPriced.set(itemKey(it), false);
+  }
+
+  async function loadGraded() {
+    const graded = items.filter((it) => it.grade);
+    if (!graded.length || !settings.piKey) return;
+    try {
+      const got = await refreshGraded(graded, { cardFor: (id) => cardsById.get(id), piMatch: settings.piMatch });
+      for (const [k, r] of got) if (r.data) piResults.set(k, r);
+    } catch {
+      return; // PokeInvest unreachable: graded entries keep your values
+    }
+    if (!alive) return;
+    for (const it of graded) applyGraded(it);
+    renderHeader();
+    renderList();
   }
 
   async function loadPrices() {
@@ -327,6 +362,7 @@ export async function render(el) {
     if (alive) {
       renderHeader();
       renderList();
+      loadGraded();
     }
   }
 

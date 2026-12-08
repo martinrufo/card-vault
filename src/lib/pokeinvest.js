@@ -127,3 +127,8 @@ export async function searchPi(q, fetchFn = fetch) {
   const body = await res.json();
   return (body.cards || []).map(({ id, name, number, set, type }) => ({ id, name, number, set, type }));
 }
+
+/** When this ref was last fetched (ISO), or null if never. */
+export async function piCachedAt(ref) {
+  return (await get(String(ref), cache))?.fetchedAt ?? null;
+}
