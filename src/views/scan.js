@@ -350,8 +350,12 @@ export function render(el) {
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', onclick: () => { window.__lastCaptureFor = pick.id; location.hash = `#/card/${encodeURIComponent(pick.id)}`; } },
           icon('check', { size: 18 }), 'This is it'),
-        h('a', { class: 'btn', href: `#/search?q=${encodeURIComponent(searchQ)}` }, 'Search instead')),
-      h('button', { class: 'btn ghost block', onclick: closeSheet }, 'Scan another'));
+        // Straight to centering on this photo: for your own card or one you're thinking of buying.
+        h('button', { class: 'btn', onclick: () => { window.__lastCaptureFor = pick.id; location.hash = `#/center/${encodeURIComponent(pick.id)}`; } },
+          'Check centering')),
+      h('div', { class: 'row' },
+        h('a', { class: 'btn ghost', href: `#/search?q=${encodeURIComponent(searchQ)}` }, 'Search instead'),
+        h('button', { class: 'btn ghost', onclick: closeSheet }, 'Scan another')));
   }
 
 

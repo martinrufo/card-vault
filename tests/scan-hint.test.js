@@ -66,3 +66,13 @@ describe('one-card scan caution', () => {
     expect(await scanPhoto()).toContain('Number not read');
   });
 });
+
+describe('match sheet', () => {
+  it('opens centering for the picked card', async () => {
+    ocr.read = { number: '136', total: '189', name: 'Furret' };
+    await scanPhoto();
+    [...document.querySelectorAll('.sheet button')].find((b) => b.textContent === 'Check centering').click();
+    expect(location.hash).toBe('#/center/swsh3-136');
+    expect(window.__lastCaptureFor).toBe('swsh3-136');
+  });
+});
