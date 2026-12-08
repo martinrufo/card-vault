@@ -84,6 +84,23 @@ describe('changeVariant', () => {
       psa10Price: 40, psa9Price: 20, wear: 'minor', centering,
     });
   });
+  it('keeps notes and value when the existing version was saved blank in the editor', async () => {
+    await addItem(card(), 'normal');
+    await updateItem('swsh3-136|normal', { notes: 'binder 2', myValue: 3 });
+    await addItem(card(), 'reverse-holofoil');
+    // What the Vault editor writes when its notes and value fields are left empty.
+    await updateItem('swsh3-136|reverse-holofoil', { notes: undefined, myValue: null });
+    const merged = await changeVariant('swsh3-136|normal', 'reverse-holofoil');
+    expect(merged).toMatchObject({ qty: 2, notes: 'binder 2', myValue: 3 });
+  });
+  it('keeps the existing version\'s own notes when both have one', async () => {
+    await addItem(card(), 'normal');
+    await updateItem('swsh3-136|normal', { notes: 'old', myValue: 3 });
+    await addItem(card(), 'reverse-holofoil');
+    await updateItem('swsh3-136|reverse-holofoil', { notes: 'kept', myValue: 5 });
+    const merged = await changeVariant('swsh3-136|normal', 'reverse-holofoil');
+    expect(merged).toMatchObject({ notes: 'kept', myValue: 5 });
+  });
 });
 
 describe('settings', () => {
