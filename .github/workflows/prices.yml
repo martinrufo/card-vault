@@ -47,6 +47,11 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          # A day when tcgcsv has not updated rewrites the same files; don't publish or trigger a deploy.
+          if git rev-parse -q --verify HEAD >/dev/null && git diff --cached --quiet; then
+            echo "Prices unchanged"; exit 0
+          fi
           git checkout -q --orphan next
           git add -A
           git commit -qm "Data $(date -u +%F)"
