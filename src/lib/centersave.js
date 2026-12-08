@@ -2,6 +2,7 @@ import { loadCard } from './cards.js';
 import { defaultVariant } from './pricing.js';
 import { addItem, getItem, updateItem } from './store.js';
 import { itemKey } from './totals.js';
+import { setChecking } from './checking.js';
 
 /**
  * Save a centering measurement to the Vault.
@@ -33,4 +34,22 @@ export async function saveCenteringMeasurement({ cardId, variant, centering }, d
 
   await update(key, { centering });
   return { cardId: card?.id ?? cardId, variant: chosen, added: !existing };
+}
+
+/**
+ * Keep a measurement for a card you're only considering: the card page shows its verdict, the Vault is untouched.
+ * Without a variant in the URL (straight from a scan) it uses the card's default version, as the card page does.
+ * @returns {Promise<{cardId: string, variant: string}>}
+ */
+export async function checkCenteringMeasurement({ cardId, variant, centering }, deps = {}) {
+  const { loadCard: load = loadCard, setChecking: keep = setChecking } = deps;
+  let id = cardId;
+  let chosen = variant || null;
+  if (!chosen) {
+    const { card } = await load(cardId);
+    id = card.id;
+    chosen = defaultVariant(card);
+  }
+  keep(id, chosen, centering);
+  return { cardId: id, variant: chosen };
 }

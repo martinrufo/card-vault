@@ -1,5 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
-import { saveCenteringMeasurement } from '../src/lib/centersave.js';
+import 'fake-indexeddb/auto';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { saveCenteringMeasurement, checkCenteringMeasurement } from '../src/lib/centersave.js';
+import { getChecking, _reset as _resetChecking } from '../src/lib/checking.js';
+import { listItems } from '../src/lib/store.js';
 
 const M = { front: { lr: [50, 50], tb: [50, 50] }, ceiling: 10, wear: 'clean' };
 const CARD = { id: 'sv3pt5-6', name: 'Charizard ex', pricing: { tcgplayer: { holofoil: { marketPrice: 8 } } } };
@@ -52,5 +55,27 @@ describe('saveCenteringMeasurement', () => {
     );
     expect(addItem).toHaveBeenCalledWith(CARD, 'reverse-holofoil');
     expect(r.variant).toBe('reverse-holofoil');
+  });
+});
+
+describe('checkCenteringMeasurement', () => {
+  beforeEach(() => _resetChecking());
+
+  it('keeps a check for the default version without touching the Vault', async () => {
+    const result = await checkCenteringMeasurement(
+      { cardId: CARD.id, centering: M },
+      { loadCard: async () => ({ card: CARD }) },
+    );
+    expect(result).toEqual({ cardId: CARD.id, variant: 'holofoil' });
+    expect(getChecking(CARD.id, 'holofoil').ceiling).toBe(10);
+    expect(await listItems()).toEqual([]);
+  });
+
+  it('uses the version it is given without loading the card', async () => {
+    const load = vi.fn();
+    const result = await checkCenteringMeasurement({ cardId: CARD.id, variant: 'normal', centering: M }, { loadCard: load });
+    expect(load).not.toHaveBeenCalled();
+    expect(result.variant).toBe('normal');
+    expect(getChecking(CARD.id, 'normal')).toEqual(M);
   });
 });
