@@ -14,7 +14,7 @@ export function requiredLines() {
 }
 
 export function isReady(side) {
-  return !!side && requiredLines(side).every((i) => side.confirmed.has(i));
+  return !!side && requiredLines().every((i) => side.confirmed.has(i));
 }
 
 /**

@@ -164,18 +164,17 @@ export async function render(el, params) {
     const curSide = sides[side];
     const cur = curSide && centeringRatios(curSide.outer, curSide.inner);
     const cell = (val, lbl) => h('div', {}, h('div', { class: 'r-val num' }, val), h('div', { class: 'r-lbl' }, lbl));
-    const need = curSide ? requiredLines(curSide) : [];
+    const need = curSide ? requiredLines() : [];
     const done = curSide ? need.filter((i) => curSide.confirmed.has(i)).length : 0;
-    const what = need.length === 8 ? 'lines' : 'solid lines';
     readout.replaceChildren(
       cell(cur ? cur.lr.join('/') : '–', 'Left / Right'),
       cell(cur ? cur.tb.join('/') : '–', 'Top / Bottom'),
       curSide && !isReady(curSide)
-        ? cell(`${done}/${need.length}`, `${what[0].toUpperCase() + what.slice(1)} checked`)
+        ? cell(`${done}/${need.length}`, 'Lines checked')
         : cell(m ? `PSA ${m.ceiling}` : '–', m?.back ? 'Max (front+back)' : 'Max grade'));
     saveBtn.disabled = !m;
-    const frontNeed = sides.front ? requiredLines(sides.front).length : 4;
-    saveBtn.textContent = !m ? `Check all ${frontNeed} ${frontNeed === 8 ? 'lines' : 'solid lines'} on the front to save` : owned ? 'Save to this card' : 'Add to Vault & save';
+    const frontNeed = requiredLines().length;
+    saveBtn.textContent = !m ? `Check all ${frontNeed} lines on the front to save` : owned ? 'Save to this card' : 'Add to Vault & save';
   }
 
   function switchSide(s) {
