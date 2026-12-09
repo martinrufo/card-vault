@@ -13,6 +13,8 @@ const SV_PROMO = /(?<![A-Za-z0-9])SVP\s*(?:EN\s*)?([0-9OoDIl|iSsBZ]{1,3})(?![0-9
 const PLAIN = /(?<![A-Za-z0-9])([0-9OoDIl|iSsBZ]{1,3})\s*\/\s*([0-9OoDIl|iSsBZ]{1,3})(?![A-Za-z0-9])/g;
 // Black-star promos: SWSH123, SV045, SM60, XY120, BW50, HGSS10, DP40
 const PROMO = /(?<![A-Za-z0-9])(SWSH|HGSS|SV|SM|XY|BW|DP)\s?([0-9OoDIl|iSsBZ]{1,3})(?![0-9])/;
+// 30th Celebration RGB rares print "R/RGB", "G/RGB", "B/RGB"; TCGdex keeps them in set 30th as "R"/"G"/"B".
+const RGB_RARE = /(?<![A-Za-z0-9])([RGB])\s*\/\s*RGB(?![A-Za-z0-9])/;
 
 /**
  * @param {string} text OCR text
@@ -27,10 +29,21 @@ export function parseCollectorNumber(text) {
   const svp = text.match(SV_PROMO);
   if (svp) return { number: fixDigits(svp[1]).padStart(3, '0'), total: null, setId: 'svp' };
 
+  const rgb = text.match(RGB_RARE);
+  if (rgb) return { number: rgb[1], total: 'RGB', setId: '30th' };
+
+  const plains = [];
   for (const m of text.matchAll(PLAIN)) {
     // Each side must hold at least one real digit, so words like "S/B" don't count.
     if (!/\d/.test(m[1]) || !/\d/.test(m[2])) continue;
-    return { number: fixDigits(m[1]), total: fixDigits(m[2]) };
+    plains.push({ number: fixDigits(m[1]), total: fixDigits(m[2]) });
+  }
+  if (plains.length) {
+    // 30th Celebration Pikachu rares print two numbers, e.g. "023/128" and "01/30".
+    // The /128 main-set number identifies the card; /30 alone collides with 19 other sets.
+    const main = plains.find((p) => p.total === '128');
+    if (main && plains.some((p) => p.total === '30')) return main;
+    return plains[0];
   }
 
   const promo = text.match(PROMO);
@@ -81,10 +94,12 @@ function levenshtein(a, b) {
   return dp[b.length];
 }
 
-/** Set code printed beside the number on newer cards, e.g. "PAL EN 123/193" -> "PAL". */
+/** Set code printed beside the number on newer cards, e.g. "PAL EN 123/193" -> "PAL", "30C EN 023/128" -> "30C". */
 export function parseSetCode(text) {
-  const m = (text || '').match(/\b([A-Z]{3})\s+EN\b/);
-  return m ? m[1] : null;
+  const m = (text || '').match(/\b([A-Z0-9]{3})\s+EN\b/);
+  if (!m || !/[A-Z]/.test(m[1])) return null;
+  // OCR reads the zero in "30C" as a letter O.
+  return /^\dO[A-Z]$/.test(m[1]) ? m[1].replace('O', '0') : m[1];
 }
 
 /** Whether an OCR'd name plausibly names this card. */

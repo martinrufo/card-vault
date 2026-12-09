@@ -1,4 +1,4 @@
-import { numberVariants, parseCollectorNumber, rankCandidates } from './parse.js';
+import { numberVariants, parseCollectorNumber, rankCandidates, nameMatches } from './parse.js';
 
 const BASE = 'https://api.tcgdex.net/v2/en';
 const MAX_DETAILS = 10;
@@ -117,6 +117,22 @@ async function details(ids) {
   return withMatched(out, ids.length);
 }
 
+// 30th Celebration Classic Collection reprints keep their original printed number
+// (Charizard still says 4/102), while TCGdex numbers the set 001-030 and hosts no
+// artwork for it — so neither the picture index nor a number lookup can find these
+// cards unaided. Map printed "number/total" to the Classic Collection card so it at
+// least appears beside the original printing it reprints.
+const CLASSIC_30 = new Map(Object.entries({
+  '4/102': '30th-c-001', '5/109': '30th-c-002', '11/113': '30th-c-003', '11/101': '30th-c-004',
+  '18/132': '30th-c-005', '19/109': '30th-c-006', '25/111': '30th-c-007', '33/181': '30th-c-008',
+  '41/122': '30th-c-009', '43/146': '30th-c-010', '47/127': '30th-c-011', '50/185': '30th-c-012',
+  '57/111': '30th-c-013', '58/102': '30th-c-014', '69/132': '30th-c-015', '85/124': '30th-c-016',
+  '89/149': '30th-c-017', '94/102': '30th-c-018', '99/102': '30th-c-019', '100/102': '30th-c-020',
+  '101/101': '30th-c-021', '106/106': '30th-c-022', '106/160': '30th-c-023', '106/105': '30th-c-024',
+  '108/115': '30th-c-025', '114/264': '30th-c-026', '123/172': '30th-c-027', '138/202': '30th-c-028',
+  '149/147': '30th-c-029', '203/193': '30th-c-030',
+}));
+
 /**
  * Find cards by printed collector number. The printed total ("/189") picks the set when it can.
  * @param {string} number as printed, e.g. "136", "025", "TG12"
@@ -136,6 +152,25 @@ export async function findByNumber(number, total, name = null, setId = null) {
   }
 
   const totalNum = total ? Number(String(total).replace(/^[A-Z]+/, '')) : NaN;
+
+  // 30th Celebration Pikachu rares also print a subset number ("01/30".."30/30")
+  // beside the main-set number (023/128..052/128). "/30" alone matches 19 sets and
+  // the right card never survives the details cap, so map the subset directly.
+  const n = parseInt(number, 10);
+  if (totalNum === 30 && n >= 1 && n <= 30 && name && nameMatches(name, 'Pikachu')) {
+    return details([`30th-${String(n + 22).padStart(3, '0')}`]);
+  }
+
+  const classicId = Number.isFinite(totalNum) ? CLASSIC_30.get(`${n}/${totalNum}`) : undefined;
+  const withClassic = async (cards) => {
+    if (!classicId || cards.some((c) => c.id === classicId)) return cards;
+    const classic = await getCard(classicId).catch(() => null);
+    if (!classic) return cards;
+    // Show (and rank by) the printed number/total, not TCGdex's invented 001/30.
+    const printed = { ...classic, number: String(n), set: { ...classic.set, official: totalNum } };
+    return withMatched([...cards, printed], (cards.matched ?? cards.length) + 1);
+  };
+
   if (Number.isFinite(totalNum) && totalNum > 0) {
     const sets = (await getSets()) || [];
     const pocket = await isPocketSet();
@@ -148,14 +183,14 @@ export async function findByNumber(number, total, name = null, setId = null) {
     const codes = new Map(found.map((s) => [s.id, s.abbreviation?.official ?? null]));
     const ids = found.flatMap((s) => (s.cards || []).filter((c) => forms.includes(c.localId)).map((c) => c.id));
     // Keep the printed set code so the ranker can tell same-size sets apart.
-    if (ids.length) return (await details(ids)).map((c) => ({ ...c, set: { ...c.set, code: codes.get(c.set.id) ?? null } }));
+    if (ids.length) return withClassic((await details(ids)).map((c) => ({ ...c, set: { ...c.set, code: codes.get(c.set.id) ?? null } })));
   }
 
   // Fallback: number search is a substring match, so keep exact hits only.
   const nameQ = name ? `&name=${encodeURIComponent(name)}` : '';
   const lists = await Promise.all(forms.map((f) => api(`/cards?localId=${encodeURIComponent(f)}${nameQ}`)));
   const ids = [...new Set(lists.flat().filter((c) => c && forms.includes(c.localId)).map((c) => c.id))];
-  return details(ids);
+  return withClassic(await details(ids));
 }
 
 /**

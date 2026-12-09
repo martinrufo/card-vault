@@ -97,12 +97,24 @@ describe('parseCollectorNumber: promos and gallery misreads', () => {
     expect(parseCollectorNumber('SWSH12O')).toEqual({ number: 'SWSH120', total: null });
     expect(parseCollectorNumber('SVP EN O85')).toEqual({ number: '085', total: null, setId: 'svp' });
   });
+  it('reads 30th Celebration RGB rares as the 30th set', () => {
+    expect(parseCollectorNumber('R/RGB')).toEqual({ number: 'R', total: 'RGB', setId: '30th' });
+    expect(parseCollectorNumber('30C EN G/RGB')).toEqual({ number: 'G', total: 'RGB', setId: '30th' });
+  });
+  it('prefers the main-set number on dual-numbered 30th Pikachu rares', () => {
+    expect(parseCollectorNumber('023/128 01/30')).toEqual({ number: '023', total: '128' });
+    expect(parseCollectorNumber('01/30 023/128')).toEqual({ number: '023', total: '128' });
+  });
 });
 
 describe('parseSetCode', () => {
   it('reads the set code printed before "EN"', () => {
     expect(parseSetCode('PAL EN 123/193')).toBe('PAL');
     expect(parseSetCode('G SVI EN 025/198')).toBe('SVI');
+  });
+  it('reads digit-bearing codes like 30th Celebration\'s "30C"', () => {
+    expect(parseSetCode('30C EN 023/128')).toBe('30C');
+    expect(parseSetCode('3OC EN 023/128')).toBe('30C');
   });
   it('returns null when no code is printed', () => {
     expect(parseSetCode('136/189')).toBeNull();

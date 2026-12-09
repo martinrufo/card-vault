@@ -45,7 +45,7 @@ async function readText(flat, inner) {
 /** Cards with the number OCR read, ranked by how well name/set agree. */
 async function cardsByNumber(read) {
   if (!read.number) return [];
-  let cands = rankCandidates(await findByNumber(read.number, read.total, null, read.setId), read);
+  let cands = rankCandidates(await findByNumber(read.number, read.total, read.name, read.setId), read);
   // A misread total can land on the wrong set: if the name doesn't fit, also look the number up by name.
   if (read.name && !nameMatches(read.name, cands[0]?.name)) {
     const byName = await findByNumber(read.number, null, read.name).catch(() => []);

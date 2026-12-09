@@ -93,6 +93,26 @@ describe('findByNumber', () => {
     globalThis.fetch = mockFetch([['/sets', sets], [/^\/cards\?/, []]]);
     expect(await findByNumber('9999', null)).toEqual([]);
   });
+  it('maps a 30th Pikachu subset number to its main-set card', async () => {
+    globalThis.fetch = mockFetch([
+      ['/cards/30th-023', { ...card136, id: '30th-023', localId: '023', name: 'Pikachu' }],
+      ['/cards/30th-052', { ...card136, id: '30th-052', localId: '052', name: 'Pikachu' }],
+    ]);
+    expect((await findByNumber('01', '30', 'Pikachu')).map((c) => c.id)).toEqual(['30th-023']);
+    expect((await findByNumber('30', '30', 'Pikachu')).map((c) => c.id)).toEqual(['30th-052']);
+  });
+  it('offers the 30th Classic Collection reprint beside its original printing', async () => {
+    globalThis.fetch = mockFetch([
+      ['/sets', [{ id: 'base1', name: 'Base Set', cardCount: { official: 102 } }]],
+      ['/sets/base1', { id: 'base1', cards: [{ id: 'base1-4', localId: '4', name: 'Charizard' }] }],
+      ['/cards/base1-4', { ...card136, id: 'base1-4', localId: '4', name: 'Charizard' }],
+      ['/cards/30th-c-001', { ...card136, id: '30th-c-001', localId: '001', name: 'Charizard', image: undefined }],
+    ]);
+    const found = await findByNumber('4', '102', 'Charizard');
+    expect(found.map((c) => c.id)).toEqual(['base1-4', '30th-c-001']);
+    // Ranked and labelled by its printed number, not TCGdex's invented 001/30.
+    expect(found[1]).toMatchObject({ number: '4', set: { official: 102 } });
+  });
 });
 
 describe('searchCards', () => {

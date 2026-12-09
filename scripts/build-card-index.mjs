@@ -73,6 +73,20 @@ async function main() {
   const [cards, pocket] = await Promise.all([getJson(`${API}/cards`), getJson(`${API}/series/tcgp`)]);
   const pocketSets = new Set((pocket.sets || []).map((s) => s.id));
   let list = cards.filter((c) => c.image && !pocketSets.has(setOf(c.id)));
+
+  // A set with no artwork in TCGdex (e.g. 30th Classic Collection) is silently absent
+  // from the index, so its cards match their original printings instead. Say so in the
+  // build log rather than letting the gap go unnoticed week after week.
+  const bySet = new Map();
+  for (const c of cards) {
+    if (pocketSets.has(setOf(c.id))) continue;
+    const s = bySet.get(setOf(c.id)) || { total: 0, imaged: 0 };
+    s.total++; if (c.image) s.imaged++;
+    bySet.set(setOf(c.id), s);
+  }
+  for (const [setId, s] of bySet) {
+    if (s.imaged === 0 && s.total >= 5) console.warn(`No artwork in TCGdex for set ${setId} (${s.total} cards); absent from the index`);
+  }
   if (opts.limit) list = list.slice(0, opts.limit);
 
   const previous = await loadPrevious(opts.previous);
@@ -87,7 +101,7 @@ async function main() {
       const c = todo[next++];
       try {
         const bytes = await getBytes(`${c.image}/low.webp`);
-        if (!bytes) { failed++; continue; }
+        if (!bytes) { failed++; console.warn(`skip ${c.id}: image not hosted (404)`); continue; }
         const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
         fps.set(c.id, fingerprint(data, info.width, info.height));
       } catch (e) {
