@@ -73,16 +73,23 @@ export async function render(el, params) {
   // A card you're only considering gets its verdict without joining the Vault.
   const checkBtn = h('button', { class: 'btn primary block', hidden: true, onclick: check }, 'Show grading verdict');
   const saveBtn = h('button', { class: 'btn primary block', onclick: save }, 'Save');
+  // One screen, no scrolling: the stage takes whatever height is left, so the
+  // ratios and Save stay visible while lines are being adjusted. The short
+  // version of the instructions is always on the summary line.
+  const how = h('details', { class: 'center-how' },
+    h('summary', {}, 'Dashed = card edges · solid = inner border · ', h('span', { class: 'how-more' }, 'How it works')),
+    h('p', { class: 'muted small' }, 'Drag each line into place, or tap it if it’s already right. Pinch to zoom; − + for fine moves.'));
   el.append(
-    h('button', { class: 'btn ghost', style: { padding: '0 4px', minHeight: '40px' }, onclick: () => history.back() }, '‹ Back'),
-    h('h1', {}, 'Centering'),
-    h('p', { class: 'muted small', style: { marginTop: 0 } }, 'Dashed lines go on the card edges, solid lines on the inner border. Drag each line into place, or tap it if it’s already right. Pinch to zoom; − + for fine moves.'),
-    h('div', { class: 'stack' },
-      segSide, stage, nudgeBar, readout,
+    h('div', { class: 'center-head' },
+      h('button', { class: 'btn ghost', style: { padding: '0 4px', minHeight: '44px' }, onclick: () => history.back() }, '‹ Back'),
+      h('h1', {}, 'Centering')),
+    how,
+    h('div', { class: 'center-main' },
       h('div', { class: 'row' },
-        h('button', { class: 'btn', onclick: () => fileInput.click() }, 'New photo'),
-        h('button', { class: 'btn', onclick: () => libInput.click() }, 'From library')),
-      checkBtn, saveBtn),
+        segSide,
+        h('button', { class: 'btn', style: { flex: '0 0 auto', padding: '0 12px' }, onclick: () => fileInput.click() }, 'New photo'),
+        h('button', { class: 'btn', style: { flex: '0 0 auto', padding: '0 12px' }, onclick: () => libInput.click() }, 'Library')),
+      stage, readout, nudgeBar, checkBtn, saveBtn),
     fileInput, libInput);
 
   for (const inp of [fileInput, libInput]) {
@@ -189,6 +196,7 @@ export async function render(el, params) {
 
   function switchSide(s) {
     side = s;
+    userView = false;
     fit();
     draw();
   }
@@ -223,6 +231,7 @@ export async function render(el, params) {
     const ps = [...pointers.values()];
     if (ps.length === 0) return (gesture = null);
     if (ps.length >= 2) {
+      userView = true;
       const [a, b] = ps;
       gesture = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y), m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: { ...view } };
       return;
@@ -244,6 +253,7 @@ export async function render(el, params) {
       gesture = { type: 'line', i: hit };
       draw();
     } else {
+      userView = true;
       gesture = { type: 'pan', p0: p, v0: { ...view } };
     }
   }
@@ -277,6 +287,7 @@ export async function render(el, params) {
   }
 
   stage.addEventListener('dblclick', () => {
+    userView = false;
     fit();
     draw();
   });
@@ -319,14 +330,20 @@ export async function render(el, params) {
     }
   }
 
+  let userView = false;
   const onResize = () => {
     resize();
-    fit();
+    if (!userView) fit();
     draw();
   };
   window.addEventListener('resize', onResize);
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(onResize) : null;
+  ro?.observe(stage);
   requestAnimationFrame(onResize);
-  return () => window.removeEventListener('resize', onResize);
+  return () => {
+    window.removeEventListener('resize', onResize);
+    ro?.disconnect();
+  };
 }
 
 /** Wrap a card image with starting guide positions. */

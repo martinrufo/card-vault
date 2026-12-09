@@ -191,7 +191,7 @@ async function searchByName(q) {
     .filter((c) => c.image)
     .map(toBrief)
     .filter((c) => !pocket(c.set.id))
-    .map((c) => ({ ...c, set: { ...c.set, name: names.get(c.set.id) ?? null } }))
+    .map((c) => ({ ...c, releaseOrder: order.get(c.set.id) ?? -1, set: { ...c.set, name: names.get(c.set.id) ?? null } }))
     .sort(
       (a, b) =>
         (order.get(b.set.id) ?? -1) - (order.get(a.set.id) ?? -1) ||

@@ -151,7 +151,7 @@ export async function render(el, params, deps = {}) {
               h('span', {}, `${g.grader} ${g.grade}`),
               h('span', { class: 'num' }, `${usd(g.medianUsd)} · ${g.sales} sale${g.sales === 1 ? '' : 's'}${g.newestDate ? ` · ${shortDate(g.newestDate)}` : ''}`))))
         : null,
-      data ? h('a', { class: 'small muted', href: PI_SITE, target: '_blank', rel: 'noopener' }, 'Prices by PokeInvest ↗') : null,
+      data ? h('a', { class: 'small muted tap-link', href: PI_SITE, target: '_blank', rel: 'noopener' }, 'Prices by PokeInvest ↗') : null,
     ].filter(Boolean));
   }
 
@@ -232,8 +232,8 @@ export async function render(el, params, deps = {}) {
           ? h('div', { style: { textAlign: 'right' } },
               h('div', { style: { fontWeight: 700 } }, `max PSA ${measured}${check ? ' · Not saved' : ''}`),
               h('div', { class: 'muted small' }, `${centering.front.lr.join('/')} · ${centering.front.tb.join('/')} · `,
-                h('a', { href: centerHref(), style: { color: 'var(--accent)' } }, 'Re-measure')))
-          : h('a', { href: centerHref(), style: { color: 'var(--accent)', fontWeight: 700 } }, 'Measure centering')),
+                h('a', { class: 'tap-link inline', href: centerHref(), style: { color: 'var(--accent)' } }, 'Re-measure')))
+          : h('a', { class: 'tap-link', href: centerHref(), style: { color: 'var(--accent)', fontWeight: 700 } }, 'Measure centering')),
       h('label', { class: 'field' }, h('span', {}, 'Condition (corners, edges, surface)'), wearSel),
       h('div', { class: 'row', style: { alignItems: 'flex-start' } },
         h('label', { class: 'field', style: { flex: 1 } }, h('span', {}, 'PSA 10 sold price'), priceInput),
@@ -293,5 +293,5 @@ export async function render(el, params, deps = {}) {
 }
 
 function back() {
-  return h('button', { class: 'btn ghost', style: { padding: '0 4px', minHeight: '40px' }, onclick: () => (history.length > 1 ? history.back() : (location.hash = '#/scan')) }, '‹ Back');
+  return h('button', { class: 'btn ghost', style: { padding: '0 4px', minHeight: '44px' }, onclick: () => (history.length > 1 ? history.back() : (location.hash = '#/scan')) }, '‹ Back');
 }

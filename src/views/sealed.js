@@ -98,5 +98,5 @@ function skeleton() {
 }
 
 function back() {
-  return h('button', { class: 'btn ghost', style: { padding: '0 4px', minHeight: '40px' }, onclick: () => (history.length > 1 ? history.back() : (location.hash = '#/search?kind=sealed')) }, '‹ Back');
+  return h('button', { class: 'btn ghost', style: { padding: '0 4px', minHeight: '44px' }, onclick: () => (history.length > 1 ? history.back() : (location.hash = '#/search?kind=sealed')) }, '‹ Back');
 }

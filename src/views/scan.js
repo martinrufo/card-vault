@@ -113,7 +113,7 @@ export function render(el) {
   const modes = h('div', { class: 'modes', role: 'group', 'aria-label': 'Scan mode' },
     modeBtn('one', 'One card'), modeBtn('continuous', 'Continuous'), modeBtn('slab', 'Slab'));
   const shutterRow = h('div', { class: 'shutter-row' },
-    h('button', { class: 'alt', onclick: () => fileInput.click() }, 'Use a photo'),
+    h('button', { class: 'alt alt-photo', onclick: () => fileInput.click() }, 'Use a photo'),
     shutter,
     h('a', { class: 'alt', href: '#/search' }, 'Type it'));
   const trayThumbs = h('div', { class: 'tray-thumbs', 'aria-hidden': 'true' });
@@ -159,6 +159,7 @@ export function render(el) {
       video.srcObject = stream;
       await video.play().catch(() => {});
       cameraMsg = null;
+      wrap.classList.remove('no-camera');
       shutter.disabled = false;
       if (!sheet) setStatus(mode === 'continuous' ? HOLD : mode === 'slab' ? SLAB_READY : READY);
     } catch (e) {
@@ -192,6 +193,7 @@ export function render(el) {
   // The message lives in the status pill, so the frame and the controls stay clear.
   function noCamera(msg) {
     cameraMsg = msg;
+    wrap.classList.add('no-camera');
     if (!busy && !sheet) setStatus(msg);
     shutter.disabled = true;
   }

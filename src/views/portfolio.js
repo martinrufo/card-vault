@@ -66,9 +66,9 @@ export async function render(el) {
     piLine.replaceChildren(...[
       settings.piKeyBad ? h('span', { class: 'error' }, 'Key not accepted. Check it and save again. ') : null,
       settings.piKey ? `Used ${used} of ${cap.toLocaleString('en-US')} this month. ` : 'Without a key, graded prices are the ones you type in. ',
-      h('a', { href: `${PI_SITE}/data-api`, target: '_blank', rel: 'noopener' }, 'Get a free key ↗'),
+      h('a', { class: 'tap-link inline', href: `${PI_SITE}/data-api`, target: '_blank', rel: 'noopener' }, 'Get a free key ↗'),
       ' · ',
-      h('a', { href: PI_SITE, target: '_blank', rel: 'noopener' }, 'Prices by PokeInvest'),
+      h('a', { class: 'tap-link inline', href: PI_SITE, target: '_blank', rel: 'noopener' }, 'Prices by PokeInvest'),
     ].filter(Boolean));
   };
   const savePi = async () => {
@@ -80,17 +80,21 @@ export async function render(el) {
     paintPi();
   };
   paintPi();
-  const settingsPanel = h('div', { class: 'panel stack', style: { marginTop: '24px' } },
-    h('h2', {}, 'Settings & backup'),
-    h('label', { class: 'field' }, h('span', {}, 'Grading fee per card ($)'), feeInput),
-    h('label', { class: 'field' }, h('span', {}, 'PokeInvest key (free, for graded prices)'),
-      h('div', { class: 'row' }, piInput, h('button', { class: 'btn', type: 'button', onclick: savePi }, 'Save'))),
-    piLine,
-    h('p', { class: 'muted small', style: { margin: 0 } }, 'Your Vault is saved only on this phone. Export a backup now and then.'),
-    storageLine,
-    h('div', { class: 'row' },
-      h('button', { class: 'btn', onclick: onExport }, 'Export backup'),
-      h('button', { class: 'btn', onclick: () => importInput.click() }, 'Import backup')),
+  // Collapsed until the Vault has cards: a first-run user shouldn't meet the
+  // grading fee and PokeInvest key before they own a card.
+  const settingsPanel = h('div', { class: 'panel', style: { marginTop: '24px' } },
+    h('details', { class: 'settings-details', open: items.length > 0 },
+      h('summary', {}, 'Settings & backup'),
+      h('div', { class: 'stack', style: { marginTop: '12px' } },
+        h('label', { class: 'field' }, h('span', {}, 'Grading fee per card ($)'), feeInput),
+        h('label', { class: 'field' }, h('span', {}, 'PokeInvest key (free, for graded prices)'),
+          h('div', { class: 'row' }, piInput, h('button', { class: 'btn', type: 'button', onclick: savePi }, 'Save'))),
+        piLine,
+        h('p', { class: 'muted small', style: { margin: 0 } }, 'Your Vault is saved only on this phone. Export a backup now and then.'),
+        storageLine,
+        h('div', { class: 'row' },
+          h('button', { class: 'btn', onclick: onExport }, 'Export backup'),
+          h('button', { class: 'btn', onclick: () => importInput.click() }, 'Import backup')))),
     importInput);
 
   el.append(h('h1', {}, 'Vault'), header, banner, controls, list, settingsPanel);
@@ -116,19 +120,48 @@ export async function render(el) {
     ].filter(Boolean));
   }
 
+  // Banners are warnings, not residents: compact, and dismissible with a snooze
+  // (install a month, backup a week — the reminder cadence). Snoozes live in
+  // localStorage, not the backup: they're about this browser, not the Vault.
+  const snoozes = () => {
+    try { return JSON.parse(localStorage.getItem('cv-banner-snooze') || '{}'); } catch { return {}; }
+  };
+  const snoozed = (k) => (snoozes()[k] || 0) > Date.now();
+  const snooze = (k, days) => {
+    try {
+      localStorage.setItem('cv-banner-snooze', JSON.stringify({ ...snoozes(), [k]: Date.now() + days * 86400000 }));
+    } catch { /* private mode: the banner just comes back next visit */ }
+    renderBanner();
+  };
+  const dismissBtn = (k, days, label) =>
+    h('button', { type: 'button', class: 'banner-x', 'aria-label': label, onclick: () => snooze(k, days) }, '×');
+
+  let bannerGen = 0;
   async function renderBanner() {
-    banner.replaceChildren();
-    if (isIOS() && !isStandalone()) {
-      banner.append(h('div', { class: 'banner', style: { marginTop: '12px', display: 'block' } },
-        h('strong', {}, 'Add Card Vault to your Home Screen. '),
-        "In a Safari tab, iOS can erase this site's data after 7 days without a visit; Home Screen apps keep theirs. Tap Share, then Add to Home Screen. ",
-        items.length ? 'Cards saved here won\u2019t move over by themselves: export a backup first, then import it in the Home Screen app.' : ''));
+    // refreshAll() can fire again while the reminder check is in flight; only the
+    // newest call may paint, or each pending call appends its own backup banner.
+    const gen = ++bannerGen;
+    const remind = await needsBackupReminder();
+    if (gen !== bannerGen || !alive) return;
+    const banners = [];
+    if (isIOS() && !isStandalone() && !snoozed('install')) {
+      banners.push(h('div', { class: 'banner', style: { marginTop: '12px' } },
+        h('div', { class: 'b-text' },
+          h('strong', {}, 'Add to Home Screen '),
+          'so Safari can’t erase your Vault. ',
+          h('details', { class: 'banner-how' },
+            h('summary', {}, 'How'),
+            h('p', {}, 'Tap Share, then Add to Home Screen. Home Screen apps keep their data.',
+              items.length ? ' Cards saved here won\u2019t move over by themselves: export a backup first, then import it in the Home Screen app.' : ''))),
+        dismissBtn('install', 30, 'Dismiss install reminder for a month')));
     }
-    if (await needsBackupReminder()) {
-      banner.append(h('div', { class: 'banner', style: { marginTop: '12px' } },
-        h('span', {}, "No recent backup. If Safari clears this site's data, your Vault is gone."),
-        h('button', { class: 'btn', style: { minHeight: '36px', flex: '0 0 auto' }, onclick: onExport }, 'Back up')));
+    if (remind && !snoozed('backup')) {
+      banners.push(h('div', { class: 'banner', style: { marginTop: '12px' } },
+        h('span', { class: 'b-text' }, 'No recent backup — your Vault could be erased.'),
+        h('button', { class: 'btn', style: { minHeight: '44px', flex: '0 0 auto' }, onclick: onExport }, 'Back up'),
+        dismissBtn('backup', 7, 'Dismiss backup reminder for a week')));
     }
+    banner.replaceChildren(...banners);
   }
 
   function sorted() {
@@ -165,21 +198,22 @@ export async function render(el) {
       h('a', { class: 'i-link', href: isSealedItem(it) ? `#/sealed/${it.productId}` : `#/card/${encodeURIComponent(it.cardId)}?variant=${encodeURIComponent(it.variant)}` },
         it.thumb ? h('img', { src: it.thumb, alt: '', loading: 'lazy' }) : h('div', { class: 'ph' }),
         h('div', { style: { minWidth: 0 } },
-          h('div', { class: 'i-name' }, it.name, it.grade ? h('span', { class: 'badge grade' }, gradeLabel(it)) : null, it.centering ? h('span', { class: 'badge', title: 'Best grade the centering allows' }, `PSA ≤${it.centering.ceiling}`) : null),
+          h('div', { class: 'i-name' }, h('span', { class: 'i-title' }, it.name), it.grade ? h('span', { class: 'badge grade' }, gradeLabel(it)) : null, it.centering ? h('span', { class: 'badge', title: 'Best grade the centering allows' }, `PSA ≤${it.centering.ceiling}`) : null),
           h('div', { class: 'i-meta' }, (isSealedItem(it) ? [it.setName, 'Sealed'] : [it.setName, `#${it.number}`, variantLabel(it.variant)]).filter(Boolean).join(' · ')),
-          it.notes ? h('div', { class: 'i-meta', style: { fontStyle: 'italic' } }, it.notes) : null),
-        h('div', { class: 'i-val num' },
-          !known ? h('span', { class: 'muted' }, '…') : typeof p === 'number' ? usd(p * it.qty) : h('span', { class: 'muted small' }, failed.has(it.cardId) ? 'Offline' : 'No price'),
-          it.grade && gradedInfo.get(key)?.source === 'PokeInvest'
-            ? h('div', { class: 'muted small' }, ['PokeInvest', asOf(gradedInfo.get(key).asOf)].filter(Boolean).join(' · '))
-            : mine ? h('div', { class: 'muted small' }, 'your value') : null,
-          typeof p === 'number' && it.qty > 1 ? h('div', { class: 'muted small' }, `${usd(p)} ea`) : null)),
+          it.notes ? h('div', { class: 'i-meta', style: { fontStyle: 'italic' } }, it.notes) : null,
+          // Price under the name, not beside it: a value column squeezes names to "C…".
+          h('div', { class: 'i-val num' },
+            !known ? h('span', { class: 'muted' }, '…') : typeof p === 'number' ? usd(p * it.qty) : h('span', { class: 'muted small' }, failed.has(it.cardId) ? 'Offline' : 'No price'),
+            it.grade && gradedInfo.get(key)?.source === 'PokeInvest'
+              ? h('span', { class: 'muted small' }, ` · ${['PokeInvest', asOf(gradedInfo.get(key).asOf)].filter(Boolean).join(' · ')}`)
+              : mine ? h('span', { class: 'muted small' }, ' · your value') : null,
+            typeof p === 'number' && it.qty > 1 ? h('span', { class: 'muted small' }, ` · ${usd(p)} ea`) : null))),
       h('div', { class: 'i-side' },
         h('div', { class: 'qty' },
           h('button', { type: 'button', 'aria-label': `One less ${it.name}`, onclick: () => changeQty(it, -1) }, '−'),
           h('span', { class: 'num', 'aria-label': 'Quantity' }, it.qty),
           h('button', { type: 'button', 'aria-label': `One more ${it.name}`, onclick: () => changeQty(it, 1) }, '+')),
-        h('button', { type: 'button', class: 'btn ghost', style: { minHeight: '36px', padding: '0 10px' }, 'aria-label': `Edit ${it.name}`, onclick: () => openEditor(it) }, 'Edit')));
+        h('button', { type: 'button', class: 'btn ghost', style: { minHeight: '44px', padding: '0 10px' }, 'aria-label': `Edit ${it.name}`, onclick: () => openEditor(it) }, 'Edit')));
   }
 
   let editor = null;

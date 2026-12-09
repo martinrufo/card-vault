@@ -30,7 +30,7 @@ function openSheet(result) {
         ].filter(Boolean).join(' · '))),
       h('div', { class: 'num', style: { fontWeight: 700 } }, usd(r.usd)))),
     result.refs.some((r) => r.source.startsWith('PokeInvest'))
-      ? h('a', { class: 'small muted', href: PI_SITE, target: '_blank', rel: 'noopener' }, 'Prices by PokeInvest ↗')
+      ? h('a', { class: 'small muted tap-link', href: PI_SITE, target: '_blank', rel: 'noopener' }, 'Prices by PokeInvest ↗')
       : null,
     h('button', { class: 'btn', onclick: () => sheet.remove() }, 'Close'));
   document.body.append(sheet);
