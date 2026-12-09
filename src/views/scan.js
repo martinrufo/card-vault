@@ -29,6 +29,21 @@ const HOLD = 'Hold a card in the frame';
 const TICK_MS = 150;
 const UNDO_MS = 4000;
 const SLAB_READY = 'Fit the slab in the frame';
+
+const isClassic30 = (card) => card?.set?.id === '30th-c' || card?.id?.startsWith('30th-c-');
+
+/**
+ * The Classic Collection counterpart to offer from the match sheet, if any.
+ * When the Classic printing is already picked, the target is the first other
+ * candidate so the same flag can switch back instead of disappearing.
+ */
+export function classicPrompt(cands, pick) {
+  const classic = cands.find(isClassic30);
+  if (!classic) return null;
+  if (pick?.id !== classic.id) return { target: classic, classicSelected: false };
+  const original = cands.find((c) => c.id !== classic.id);
+  return original ? { target: original, classicSelected: true } : null;
+}
 // Where the card sits inside a slab photo, as fractions of the slab: below the label.
 const CARD_WINDOW = [0.08, 0.25, 0.92, 0.95];
 
@@ -320,13 +335,18 @@ export function render(el) {
     const pc = toCanvas(photo, 600);
     const strip = cands.length > 1
       ? h('div', { class: 'strip', role: 'group', 'aria-label': 'Other matches' },
-          cands.map((c) => h('button', { type: 'button', 'aria-pressed': String(c === pick), 'aria-label': `${c.name}, ${c.set?.name}`, onclick: (e) => {
-            pick = c;
-            strip.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
-            e.currentTarget.setAttribute('aria-pressed', 'true');
-            update();
-          } }, h('img', { src: c.thumb, alt: '' }))))
+          cands.map((c) => h('button', { type: 'button', 'aria-pressed': String(c === pick), 'aria-label': `${c.name}, ${c.set?.name}`, onclick: () => select(c) },
+            h('img', { src: c.thumb, alt: '' }))))
       : null;
+    const classicFlag = h('button', { type: 'button', class: 'classic-flag', hidden: true });
+    let classicTarget = null;
+    classicFlag.addEventListener('click', () => { if (classicTarget) select(classicTarget); });
+
+    function select(c) {
+      pick = c;
+      strip?.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(cands[i] === pick)));
+      update();
+    }
 
     function update() {
       matchImg.src = pick.image || pick.thumb || '';
@@ -335,6 +355,16 @@ export function render(el) {
         h('div', { style: { fontWeight: 800, fontSize: '20px', letterSpacing: '-0.01em' } }, pick.name),
         h('div', { class: 'muted small' }, `${pick.set?.name ?? ''} · #${pick.number}${pick.set?.official ? '/' + pick.set.official : ''}`),
         h('div', { class: 'num', style: { fontWeight: 800, fontSize: '18px', marginTop: '4px' } }, p ? usd(p.usd) : 'No price'));
+      const prompt = classicPrompt(cands, pick);
+      classicTarget = prompt?.target ?? null;
+      classicFlag.hidden = !prompt;
+      if (prompt) {
+        classicFlag.replaceChildren(
+          h('span', {}, prompt.classicSelected
+            ? 'Showing the gold-border 30th Classic Collection printing.'
+            : 'Gold border? Also printed in the 30th Classic Collection.'),
+          h('span', { class: 'classic-flag-action' }, prompt.classicSelected ? 'Switch back ›' : 'Use 30th ›'));
+      }
     }
     update();
 
@@ -354,6 +384,7 @@ export function render(el) {
         h('div', {}, pc, h('div', { class: 'muted small', style: { textAlign: 'center', marginTop: '4px' } }, 'Your card')),
         h('div', {}, matchImg, h('div', { class: 'muted small', style: { textAlign: 'center', marginTop: '4px' } }, 'Best match'))),
       label,
+      classicFlag,
       strip ? h('div', {}, h('div', { class: 'muted small', style: { marginBottom: '6px' } }, 'Not it? Pick another:'), strip) : null,
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', onclick: () => { pickForCard(); location.hash = `#/card/${encodeURIComponent(pick.id)}`; } },
