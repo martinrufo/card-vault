@@ -2,6 +2,7 @@
 // then OCR the name strip and number strip with Tesseract.js.
 import { createWorker, PSM } from 'tesseract.js';
 import { parseCollectorNumber, parseName, parseSetCode } from './parse.js';
+import { quadFromContour, isCardQuad, quadArea } from './corners.js';
 
 const CARD_RATIO = 63 / 88;
 
@@ -147,30 +148,58 @@ export async function straighten(canvas, timeoutMs = 2500) {
     return null;
   }
   const cv = window.cv;
-  let mat;
-  let contour;
+  const mats = [];
   try {
-    mat = cv.imread(canvas);
-    contour = s.findPaperContour(mat);
-    if (!contour) return null;
-    const area = cv.contourArea(contour);
-    if (area < canvas.width * canvas.height * 0.1) return null;
-    const corners = s.getCornerPoints(contour);
-    if (!corners.topLeftCorner || !corners.bottomRightCorner || !corners.topRightCorner || !corners.bottomLeftCorner) return null;
+    const mat = cv.imread(canvas);
+    mats.push(mat);
+    // Same edge pipeline as jscanify's findPaperContour, but keep every candidate contour:
+    // the largest is often the table/background reaching the frame edges (a wood table under
+    // a head-on card), and warping that quad squishes the whole photo into a card rectangle.
+    // A contour only counts if its outline actually looks like a card (see corners.js);
+    // no convincing outline means no warp at all, never a distorted one.
+    const edges = new cv.Mat();
+    const blur = new cv.Mat();
+    const thresh = new cv.Mat();
+    const contours = new cv.MatVector();
+    const hierarchy = new cv.Mat();
+    mats.push(edges, blur, thresh, contours, hierarchy);
+    cv.Canny(mat, edges, 50, 200);
+    cv.GaussianBlur(edges, blur, new cv.Size(3, 3), 0, 0, cv.BORDER_DEFAULT);
+    cv.threshold(blur, thresh, 0, 255, cv.THRESH_OTSU);
+    cv.findContours(thresh, contours, hierarchy, cv.RETR_CCOMP, cv.CHAIN_APPROX_SIMPLE);
+
+    const imgArea = canvas.width * canvas.height;
+    const candidates = [];
+    for (let i = 0; i < contours.size(); i++) {
+      const contour = contours.get(i);
+      mats.push(contour);
+      const area = cv.contourArea(contour);
+      if (area >= imgArea * 0.08) candidates.push({ contour, area });
+    }
+    candidates.sort((a, b) => b.area - a.area);
+
+    let best = null;
+    for (const { contour, area } of candidates.slice(0, 12)) {
+      const pts = contour.data32S;
+      const points = new Array(pts.length / 2);
+      for (let i = 0; i < points.length; i++) points[i] = { x: pts[i * 2], y: pts[i * 2 + 1] };
+      const corners = quadFromContour(points);
+      if (!corners || !isCardQuad(corners, area, CARD_RATIO, canvas.width, canvas.height)) continue;
+      const quad = quadArea(corners);
+      if (!best || quad > best.quad) best = { corners, quad };
+    }
+    if (!best) return null;
+    const { corners } = best;
     // Keep the card's own resolution (capped) so small print like the number stays readable.
     const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     const w = Math.max(d(corners.topLeftCorner, corners.topRightCorner), d(corners.bottomLeftCorner, corners.bottomRightCorner));
-    const hgt = Math.max(d(corners.topLeftCorner, corners.bottomLeftCorner), d(corners.topRightCorner, corners.bottomRightCorner));
-    // Reject outlines that aren't card-shaped (e.g. just the art box of a full-art card).
-    if (!(hgt > 0) || Math.abs(w / hgt - CARD_RATIO) > 0.08) return null;
     const outW = Math.round(Math.min(1400, Math.max(630, w)));
     const out = s.extractPaper(canvas, outW, Math.round(outW / CARD_RATIO), corners);
     return out || null;
   } catch {
     return null;
   } finally {
-    mat?.delete?.();
-    contour?.delete?.();
+    for (const m of mats) m?.delete?.();
   }
 }
 
